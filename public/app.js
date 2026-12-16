@@ -12,6 +12,8 @@ let verifiedForgotContact = '';
 let regOtpInterval = null;
 let forgotOtpInterval = null;
 let liveClockInterval = null;
+let messageToastTimer = null;
+let messageToastHideTimer = null;
 
 const COMPANY_NAME = 'STANDARD ENGINEERING ENTERPRISES';
 const ADVANCE_LIMIT = 10000000;
@@ -94,7 +96,8 @@ const TRANSLATIONS = {
         txnDateTime: 'Date & Time',
         typeAdvance: 'ADVANCE',
         typeDeduction: 'DEDUCTION',
-        noTxnHistory: 'No transaction history found.'
+        noTxnHistory: 'No transaction history found.',
+        messageSent: 'Message sent'
     },
     ta: {
         brandTitle: 'STANDARD ENGINEERING ENTERPRISES',
@@ -154,7 +157,8 @@ const TRANSLATIONS = {
         txnDateTime: 'தேதி & நேரம்',
         typeAdvance: 'முன்பணம்',
         typeDeduction: 'பிடித்தம்',
-        noTxnHistory: 'பரிவர்த்தனை வரலாறு எதுவும் இல்லை.'
+        noTxnHistory: 'பரிவர்த்தனை வரலாறு எதுவும் இல்லை.',
+        messageSent: 'மெசேஜ் அனுப்பப்பட்டது'
     },
     hi: {
         brandTitle: 'STANDARD ENGINEERING ENTERPRISES',
@@ -214,7 +218,8 @@ const TRANSLATIONS = {
         txnDateTime: 'दिनांक और समय',
         typeAdvance: 'अग्रिम',
         typeDeduction: 'कटौती',
-        noTxnHistory: 'कोई लेनदेन इतिहास नहीं मिला।'
+        noTxnHistory: 'कोई लेनदेन इतिहास नहीं मिला।',
+        messageSent: 'संदेश भेजा गया'
     }
 };
 
@@ -229,6 +234,64 @@ function escapeHtml(value) {
 
 function isValidEmailAddress(val) {
     return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(val || '').trim());
+}
+
+function isValidPhoneNumber(val) {
+    const digits = String(val || '').replace(/\D/g, '');
+    return digits.length >= 10 && digits.length <= 15;
+}
+
+function normalizePhoneNumber(val) {
+    const digits = String(val || '').replace(/\D/g, '');
+    if (!digits) return '';
+    if (digits.length === 10) return `+91${digits}`;
+    if (digits.length > 10 && !String(val || '').trim().startsWith('+')) return `+${digits}`;
+    return String(val || '').trim();
+}
+
+function parseContactInput(rawVal) {
+    const trimmed = String(rawVal || '').trim();
+    if (!trimmed) {
+        return { raw: '', email: '', phone: '', canonical: '', valid: false };
+    }
+    if (isValidEmailAddress(trimmed)) {
+        const lowerEmail = trimmed.toLowerCase();
+        return { raw: trimmed, email: lowerEmail, phone: '', canonical: lowerEmail, valid: true };
+    }
+    if (isValidPhoneNumber(trimmed)) {
+        const normPhone = normalizePhoneNumber(trimmed);
+        return { raw: trimmed, email: '', phone: normPhone, canonical: normPhone, valid: true };
+    }
+    return { raw: trimmed, email: '', phone: '', canonical: trimmed.toLowerCase(), valid: false };
+}
+
+function showMessageSentToast(text = '', isError = false) {
+    const finalText = text && String(text).trim() ? String(text).trim() : t('messageSent');
+
+    if (messageToastTimer) clearTimeout(messageToastTimer);
+    if (messageToastHideTimer) clearTimeout(messageToastHideTimer);
+
+    let toast = document.getElementById('message-sent-toast');
+    if (!toast) {
+        toast = document.createElement('div');
+        toast.id = 'message-sent-toast';
+        toast.setAttribute('role', 'status');
+        toast.setAttribute('aria-live', 'polite');
+        document.body.appendChild(toast);
+    }
+
+    toast.className = isError ? 'message-toast message-toast--error' : 'message-toast';
+    toast.textContent = isError ? finalText : `✓ ${finalText}`;
+
+    messageToastTimer = setTimeout(() => {
+        toast.classList.add('message-toast--hide');
+        messageToastHideTimer = setTimeout(() => {
+            if (toast) {
+                toast.classList.add('hidden');
+                toast.classList.remove('message-toast--hide', 'message-toast--error');
+            }
+        }, 450);
+    }, 2800);
 }
 
 function maskEmailAddress(emailVal) {
@@ -756,16 +819,17 @@ function mergeHistoryWithLocal(apiHistory) {
 }
 
 function setStoredSession(userId, username, email = '') {
-    const cleanEmail = String(email || userId || '').trim().toLowerCase();
+    const parsed = parseContactInput(email || userId);
+    const cleanAccountKey = parsed.canonical || String(email || userId || '').trim().toLowerCase();
     const cleanUsername = String(username || '').trim();
 
-    currentAccountEmail = cleanEmail;
-    currentUserId = cleanEmail || (userId ? String(userId) : '');
+    currentAccountEmail = cleanAccountKey;
+    currentUserId = cleanAccountKey || (userId ? String(userId) : '');
     currentUsername = cleanUsername;
 
-    if (cleanEmail) {
-        localStorage.setItem('seeAccountEmail', cleanEmail);
-        localStorage.setItem('seeUserId', cleanEmail);
+    if (cleanAccountKey) {
+        localStorage.setItem('seeAccountEmail', cleanAccountKey);
+        localStorage.setItem('seeUserId', cleanAccountKey);
     } else {
         localStorage.removeItem('seeAccountEmail');
         localStorage.removeItem('seeUserId');
@@ -1391,13 +1455,14 @@ document.addEventListener('DOMContentLoaded', () => {
         syncDropdownOptionsVisibility();
     });
 
-    function enterDashboard(username, userId, email = '') {
-        const cleanEmail = String(email || userId || '').trim().toLowerCase();
+    function enterDashboard(username, userId, accountKey = '') {
+        const parsed = parseContactInput(accountKey || userId);
+        const cleanAccountKey = parsed.canonical || String(accountKey || userId || '').trim().toLowerCase();
         const resolvedUsername =
             String(username || '').trim() ||
             String(localStorage.getItem('seeUsername') || '').trim();
 
-        setStoredSession(userId, resolvedUsername, cleanEmail);
+        setStoredSession(cleanAccountKey, resolvedUsername, cleanAccountKey);
         clearAccountDashboardData();
 
         document.body.classList.remove('has-auth-bg');
@@ -1421,18 +1486,25 @@ document.addEventListener('DOMContentLoaded', () => {
     const regConfirmBtn = document.getElementById('reg-confirm-contact-btn');
     const regStage1Err = document.getElementById('reg-stage1-error');
 
-    async function sendRegistrationOtp(username, email) {
+    async function sendRegistrationOtp(username, contactInfo) {
         const res = await apiFetch('/api/otp/send', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ username, contact: email, email, purpose: 'register' })
+            body: JSON.stringify({
+                username,
+                contact: contactInfo.canonical,
+                email: contactInfo.email,
+                phone: contactInfo.phone,
+                purpose: 'register'
+            })
         });
         return res.json();
     }
 
     regConfirmBtn?.addEventListener('click', async () => {
         const username = document.getElementById('reg-username').value.trim();
-        const email = document.getElementById('reg-contact').value.trim().toLowerCase();
+        const rawContact = document.getElementById('reg-contact').value.trim();
+        const contactInfo = parseContactInput(rawContact);
 
         regStage1Err.style.display = 'none';
         regStage1Err.textContent = '';
@@ -1442,8 +1514,8 @@ document.addEventListener('DOMContentLoaded', () => {
             regStage1Err.style.display = 'block';
             return;
         }
-        if (!isValidEmailAddress(email)) {
-            regStage1Err.textContent = 'Please enter a valid Email Address.';
+        if (!contactInfo.valid) {
+            regStage1Err.textContent = 'Please enter a valid Email Address or Phone Number.';
             regStage1Err.style.display = 'block';
             return;
         }
@@ -1452,7 +1524,7 @@ document.addEventListener('DOMContentLoaded', () => {
         regConfirmBtn.textContent = 'Sending OTP...';
 
         try {
-            const data = await sendRegistrationOtp(username, email);
+            const data = await sendRegistrationOtp(username, contactInfo);
             if (!data.success) {
                 regStage1Err.textContent = data.message || 'Unable to send OTP';
                 regStage1Err.style.display = 'block';
@@ -1460,13 +1532,13 @@ document.addEventListener('DOMContentLoaded', () => {
             }
 
             pendingRegUsername = username;
-            pendingRegContact = email;
+            pendingRegContact = contactInfo.canonical;
             localStorage.setItem('seeUsername', username);
             setRegisterStage(2);
 
             const banner = document.getElementById('reg-otp-dispatch-banner');
             if (banner) {
-                banner.textContent = data.message || `Verification code sent to ${email}`;
+                banner.textContent = data.message || `Verification code sent to ${contactInfo.canonical}`;
                 banner.classList.remove('hidden');
             }
 
@@ -1499,11 +1571,19 @@ document.addEventListener('DOMContentLoaded', () => {
         regStage2Err.style.display = 'none';
         regStage2Status.style.display = 'none';
 
+        const contactInfo = parseContactInput(pendingRegContact);
+
         try {
             const res = await apiFetch('/api/otp/verify', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ contact: pendingRegContact, email: pendingRegContact, otp: code, purpose: 'register' })
+                body: JSON.stringify({
+                    contact: contactInfo.canonical,
+                    email: contactInfo.email,
+                    phone: contactInfo.phone,
+                    otp: code,
+                    purpose: 'register'
+                })
             });
             const data = await res.json();
 
@@ -1543,12 +1623,13 @@ document.addEventListener('DOMContentLoaded', () => {
         e.preventDefault();
         if (regResendLink.classList.contains('disabled-link') || !pendingRegContact) return;
 
+        const contactInfo = parseContactInput(pendingRegContact);
         regStage2Err.style.display = 'none';
         regStage2Status.style.display = 'none';
         regOtpInput.value = '';
 
         try {
-            const data = await sendRegistrationOtp(pendingRegUsername, pendingRegContact);
+            const data = await sendRegistrationOtp(pendingRegUsername, contactInfo);
             if (!data.success) {
                 regStage2Err.textContent = data.message || 'Failed to resend code';
                 regStage2Err.style.display = 'block';
@@ -1557,7 +1638,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
             const banner = document.getElementById('reg-otp-dispatch-banner');
             if (banner) {
-                banner.textContent = data.message || `New code sent to ${pendingRegContact}`;
+                banner.textContent = data.message || `New code sent to ${contactInfo.canonical}`;
                 banner.classList.remove('hidden');
             }
 
@@ -1598,14 +1679,17 @@ document.addEventListener('DOMContentLoaded', () => {
             return;
         }
 
+        const contactInfo = parseContactInput(pendingRegContact);
+
         try {
             const res = await apiFetch('/api/register', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     username: pendingRegUsername,
-                    contact: pendingRegContact,
-                    email: pendingRegContact,
+                    contact: contactInfo.canonical,
+                    email: contactInfo.email,
+                    phone: contactInfo.phone,
                     password: newPass
                 })
             });
@@ -1646,13 +1730,15 @@ document.addEventListener('DOMContentLoaded', () => {
     let isVerifyingForgotOtp = false;
 
     async function triggerForgotOtp() {
-        const email = document.getElementById('forgot-contact').value.trim().toLowerCase();
+        const rawContact = document.getElementById('forgot-contact').value.trim();
+        const contactInfo = parseContactInput(rawContact);
+
         forgotSec1Err.style.display = 'none';
         forgotSec1Success.style.display = 'none';
         verifiedForgotContact = '';
 
-        if (!isValidEmailAddress(email)) {
-            forgotSec1Err.textContent = 'Please enter a valid Email Address.';
+        if (!contactInfo.valid) {
+            forgotSec1Err.textContent = 'Please enter a valid Email Address or Phone Number.';
             forgotSec1Err.style.display = 'block';
             return;
         }
@@ -1664,7 +1750,12 @@ document.addEventListener('DOMContentLoaded', () => {
             const res = await apiFetch('/api/otp/send', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ contact: email, email, purpose: 'reset' })
+                body: JSON.stringify({
+                    contact: contactInfo.canonical,
+                    email: contactInfo.email,
+                    phone: contactInfo.phone,
+                    purpose: 'reset'
+                })
             });
             const data = await res.json();
 
@@ -1676,7 +1767,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
             const banner = document.getElementById('forgot-otp-banner');
             if (banner) {
-                banner.textContent = data.message || `Verification code sent to ${email}`;
+                banner.textContent = data.message || `Verification code sent to ${contactInfo.canonical}`;
                 banner.classList.remove('hidden');
             }
 
@@ -1703,14 +1794,16 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     async function verifyForgotOtpCode(code) {
-        const email = document.getElementById('forgot-contact').value.trim().toLowerCase();
+        const rawContact = document.getElementById('forgot-contact').value.trim();
+        const contactInfo = parseContactInput(rawContact);
+
         if (isVerifyingForgotOtp) return;
 
         forgotSec1Err.style.display = 'none';
         forgotSec1Success.style.display = 'none';
 
-        if (!isValidEmailAddress(email)) {
-            forgotSec1Err.textContent = 'Please enter your Email Address first.';
+        if (!contactInfo.valid) {
+            forgotSec1Err.textContent = 'Please enter your Email Address or Phone Number first.';
             forgotSec1Err.style.display = 'block';
             return;
         }
@@ -1723,7 +1816,13 @@ document.addEventListener('DOMContentLoaded', () => {
             const verifyRes = await apiFetch('/api/otp/verify', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ contact: email, email, otp: code, purpose: 'reset' })
+                body: JSON.stringify({
+                    contact: contactInfo.canonical,
+                    email: contactInfo.email,
+                    phone: contactInfo.phone,
+                    otp: code,
+                    purpose: 'reset'
+                })
             });
             const verifyData = await verifyRes.json();
 
@@ -1739,7 +1838,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 forgotOtpInterval = null;
             }
 
-            verifiedForgotContact = email;
+            verifiedForgotContact = contactInfo.canonical;
             forgotSec1Success.textContent = 'Verified! Moving to New Password...';
             forgotSec1Success.style.display = 'block';
 
@@ -1778,15 +1877,16 @@ document.addEventListener('DOMContentLoaded', () => {
 
     forgotForm?.addEventListener('submit', async (e) => {
         e.preventDefault();
-        const email = (verifiedForgotContact || document.getElementById('forgot-contact').value).trim().toLowerCase();
+        const rawContact = (verifiedForgotContact || document.getElementById('forgot-contact').value).trim();
+        const contactInfo = parseContactInput(rawContact);
         const newPassword = document.getElementById('forgot-new-password').value;
         const reenterPassword = document.getElementById('forgot-reenter-password').value;
 
         forgotErr.style.display = 'none';
         forgotSuccess.style.display = 'none';
 
-        if (!isValidEmailAddress(email)) {
-            forgotErr.textContent = 'Please verify your Email Address OTP first.';
+        if (!contactInfo.valid) {
+            forgotErr.textContent = 'Please verify your Email Address or Phone Number OTP first.';
             forgotErr.style.display = 'block';
             return;
         }
@@ -1805,7 +1905,12 @@ document.addEventListener('DOMContentLoaded', () => {
             const resetRes = await apiFetch('/api/password/reset', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ contact: email, email, newPassword })
+                body: JSON.stringify({
+                    contact: contactInfo.canonical,
+                    email: contactInfo.email,
+                    phone: contactInfo.phone,
+                    newPassword
+                })
             });
             const resetData = await resetRes.json();
 
@@ -1820,7 +1925,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
             const savedName = resetData.username || localStorage.getItem('seeUsername') || '';
             setTimeout(() => {
-                enterDashboard(savedName, email, email);
+                enterDashboard(savedName, contactInfo.canonical, contactInfo.canonical);
             }, 600);
         } catch (err) {
             console.error(err);
@@ -1831,7 +1936,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
     loginForm?.addEventListener('submit', async (e) => {
         e.preventDefault();
-        const email = String(document.getElementById('login-contact')?.value || '').trim().toLowerCase();
+        const rawContact = String(document.getElementById('login-contact')?.value || '').trim();
+        const contactInfo = parseContactInput(rawContact);
         const password = String(document.getElementById('login-password')?.value || '');
         const loginError = document.getElementById('login-error');
 
@@ -1840,11 +1946,24 @@ document.addEventListener('DOMContentLoaded', () => {
             loginError.textContent = '';
         }
 
+        if (!contactInfo.valid) {
+            if (loginError) {
+                loginError.textContent = 'Please enter a valid Email Address or Phone Number.';
+                loginError.style.display = 'block';
+            }
+            return;
+        }
+
         try {
             const response = await fetch('/api/login', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ contact: email, email, password })
+                body: JSON.stringify({
+                    contact: contactInfo.canonical,
+                    email: contactInfo.email,
+                    phone: contactInfo.phone,
+                    password
+                })
             });
             const data = await response.json().catch(() => ({}));
 
@@ -1854,9 +1973,10 @@ document.addEventListener('DOMContentLoaded', () => {
                     data.user?.username ||
                     localStorage.getItem('seeUsername') ||
                     '';
-                enterDashboard(resolvedUsername, email, email);
+                const accountKey = data.email || data.phone || contactInfo.canonical;
+                enterDashboard(resolvedUsername, accountKey, accountKey);
             } else if (loginError) {
-                loginError.textContent = data.message || 'Wrong email address or password.';
+                loginError.textContent = data.message || 'Wrong email address, phone number, or password.';
                 loginError.style.display = 'block';
             }
         } catch (err) {
@@ -1959,11 +2079,15 @@ document.addEventListener('DOMContentLoaded', () => {
                     isNotUpdated: false,
                     entryDate: entryDateOnly
                 });
-                await sendEmployeeEmailNotification(emailPayload);
+                const notifyRes = await sendEmployeeEmailNotification(emailPayload);
+                showMessageSentToast(notifyRes?.message || t('messageSent'), false);
+            } else {
+                showMessageSentToast(t('messageSent'), false);
             }
         } catch (err) {
             console.error('Error submitting advance:', err);
             await fetchEmployeesAndHistory();
+            showMessageSentToast('Error saving record.', true);
         }
     });
 
@@ -2074,11 +2198,15 @@ document.addEventListener('DOMContentLoaded', () => {
                     isNotUpdated,
                     entryDate: selectedDateOnly
                 });
-                await sendEmployeeEmailNotification(emailPayload);
+                const notifyRes = await sendEmployeeEmailNotification(emailPayload);
+                showMessageSentToast(notifyRes?.message || t('messageSent'), false);
+            } else {
+                showMessageSentToast(t('messageSent'), false);
             }
         } catch (err) {
             console.error('Error updating employee record:', err);
             await fetchEmployeesAndHistory();
+            showMessageSentToast('Error saving record.', true);
         } finally {
             if (editModal) editModal.classList.add('hidden');
         }
