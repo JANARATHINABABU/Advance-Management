@@ -63,9 +63,34 @@ function isValidEmail(val) {
     return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(val || '').trim());
 }
 
+function isValidPhone(val) {
+    const digits = String(val || '').replace(/\D/g, '');
+    return digits.length >= 10 && digits.length <= 15;
+}
+
+function normalizePhoneE164(val) {
+    const digits = String(val || '').replace(/\D/g, '');
+    if (digits.length === 10) return `+91${digits}`;
+    if (digits.length > 10 && !String(val || '').trim().startsWith('+')) {
+        return `+${digits}`;
+    }
+    return String(val || '').trim();
+}
+
+function normalizePhoneDigits10OrCountry(val) {
+    const digits = String(val || '').replace(/\D/g, '');
+    if (digits.length === 10) return `91${digits}`;
+    return digits;
+}
+
 function sanitizeEmployeeEmail(raw) {
     const str = String(raw || '').trim();
-    return isValidEmail(str) ? str : '';
+    return isValidEmail(str) ? str.toLowerCase() : '';
+}
+
+function sanitizeEmployeePhone(raw) {
+    const str = String(raw || '').trim();
+    return isValidPhone(str) ? normalizePhoneE164(str) : '';
 }
 
 function parseAmount(val) {
@@ -138,71 +163,93 @@ function saveStore() {
     }
 }
 
-function resolveAccountEmail(req) {
+function resolveAccountKey(req) {
     const headerEmail = normalizeEmail(req.headers['x-user-email']);
     if (headerEmail && isValidEmail(headerEmail)) return headerEmail;
 
-    const rawId = normalizeEmail(req.headers['x-user-id'] || req.body?.userId || req.query?.userId || req.body?.email || '');
-    if (rawId && isValidEmail(rawId)) return rawId;
+    const headerPhone = sanitizeEmployeePhone(req.headers['x-user-email'] || req.headers['x-user-id']);
+    if (headerPhone) return headerPhone;
+
+    const rawId = String(req.headers['x-user-id'] || req.body?.userId || req.query?.userId || req.body?.email || req.body?.contact || '').trim();
+    if (isValidEmail(rawId)) return normalizeEmail(rawId);
+    if (isValidPhone(rawId)) return normalizePhoneE164(rawId);
 
     const foundUser = store.users.find((u) => String(u.id) === String(req.headers['x-user-id'] || ''));
     if (foundUser?.email) return normalizeEmail(foundUser.email);
+    if (foundUser?.phone) return sanitizeEmployeePhone(foundUser.phone);
 
     return '';
 }
 
 function requireAccount(req, res, next) {
-    const accountEmail = resolveAccountEmail(req);
-    if (!accountEmail) {
-        return res.status(401).json({ success: false, error: 'Please login with an email address.' });
+    const accountKey = resolveAccountKey(req);
+    if (!accountKey) {
+        return res.status(401).json({ success: false, error: 'Please login with an email address or phone number.' });
     }
-    req.accountEmail = accountEmail;
+    req.accountEmail = accountKey;
     next();
 }
 
 const otpStore = new Map();
 
-const RESEND_API_KEY = String(process.env.RESEND_API_KEY || process.env.EMAIL_API_KEY || '').trim();
+const BREVO_API_KEY = String(process.env.EMAIL_API_KEY || process.env.BREVO_API_KEY || '').trim();
 const FROM_ADDRESS = String(
     process.env.FROM_EMAIL ||
     process.env.MAIL_FROM ||
-    'onboarding@resend.dev'
+    ''
 ).trim();
 
-async function sendViaResendApi({ to, subject, text, html }) {
-    if (!RESEND_API_KEY) {
+const SMS_API_KEY = String(process.env.SMS_API_KEY || process.env.FAST2SMS_API_KEY || '').trim();
+const SMS_PROVIDER = String(process.env.SMS_PROVIDER || 'fast2sms').trim().toLowerCase();
+const TWILIO_ACCOUNT_SID = String(process.env.TWILIO_ACCOUNT_SID || '').trim();
+const TWILIO_AUTH_TOKEN = String(process.env.TWILIO_AUTH_TOKEN || '').trim();
+const TWILIO_PHONE_NUMBER = String(process.env.TWILIO_PHONE_NUMBER || '').trim();
+
+async function sendViaBrevoApi({ to, subject, text, html }) {
+    if (!BREVO_API_KEY) {
         return {
             success: false,
             simulated: false,
-            message: 'RESEND_API_KEY is not configured. Please set RESEND_API_KEY in environment variables.'
+            message: 'EMAIL_API_KEY is not configured. Please set EMAIL_API_KEY in Railway Variables.'
         };
     }
 
-    const response = await fetch('https://api.resend.com/emails', {
+    if (!FROM_ADDRESS || !isValidEmail(FROM_ADDRESS)) {
+        return {
+            success: false,
+            simulated: false,
+            message: 'FROM_EMAIL is not configured. Please set a verified sender email in Railway Variables.'
+        };
+    }
+
+    const response = await fetch('https://api.brevo.com/v3/smtp/email', {
         method: 'POST',
         headers: {
-            Authorization: `Bearer ${RESEND_API_KEY}`,
+            'api-key': BREVO_API_KEY,
             'Content-Type': 'application/json'
         },
         body: JSON.stringify({
-            from: FROM_ADDRESS.includes('<') ? FROM_ADDRESS : `${COMPANY_NAME} <${FROM_ADDRESS}>`,
-            to: [to],
+            sender: {
+                name: COMPANY_NAME,
+                email: FROM_ADDRESS
+            },
+            to: [{ email: to }],
             subject,
-            text,
-            html
+            textContent: text,
+            htmlContent: html
         }),
         signal: AbortSignal.timeout(10000)
     });
 
     if (!response.ok) {
         const errText = await response.text();
-        throw new Error(`Resend API error (${response.status}): ${errText}`);
+        throw new Error(`Brevo API error (${response.status}): ${errText}`);
     }
 
     return {
         success: true,
         simulated: false,
-        message: `6-digit OTP sent to ${to}.`
+        message: 'Message sent.'
     };
 }
 
@@ -212,27 +259,103 @@ async function dispatchEmail({ to, subject, text, html }) {
         return { success: false, message: 'Invalid email address.' };
     }
 
-    if (!RESEND_API_KEY) {
-        return {
-            success: false,
-            simulated: false,
-            message: 'Resend API is not configured. Set RESEND_API_KEY and FROM_EMAIL in environment variables.'
-        };
-    }
-
     try {
-        return await sendViaResendApi({ to: recipient, subject, text, html });
+        return await sendViaBrevoApi({ to: recipient, subject, text, html });
     } catch (apiErr) {
-        console.error('Resend API send failed:', apiErr.message);
+        console.error('Brevo API send failed:', apiErr.message);
         return {
             success: false,
             simulated: false,
-            message: 'Unable to deliver email right now. Please check RESEND_API_KEY and FROM_EMAIL settings and try again.'
+            message: 'Unable to deliver email right now. Please check EMAIL_API_KEY and FROM_EMAIL in Railway Variables.'
         };
     }
 }
 
-function buildUpdateEmailContent({
+async function sendNormalSms({ to, message }) {
+    const e164Phone = sanitizeEmployeePhone(to);
+    if (!e164Phone) {
+        return { success: false, message: 'Invalid phone number.' };
+    }
+
+    const cleanMsg = String(message || '').trim();
+    if (!cleanMsg) {
+        return { success: false, message: 'SMS message text is empty.' };
+    }
+
+    if (SMS_PROVIDER === 'twilio' && TWILIO_ACCOUNT_SID && TWILIO_AUTH_TOKEN && TWILIO_PHONE_NUMBER) {
+        const authHeader = Buffer.from(`${TWILIO_ACCOUNT_SID}:${TWILIO_AUTH_TOKEN}`).toString('base64');
+        const params = new URLSearchParams({
+            From: TWILIO_PHONE_NUMBER,
+            To: e164Phone,
+            Body: cleanMsg
+        });
+
+        const res = await fetch(
+            `https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(TWILIO_ACCOUNT_SID)}/Messages.json`,
+            {
+                method: 'POST',
+                headers: {
+                    Authorization: `Basic ${authHeader}`,
+                    'Content-Type': 'application/x-www-form-urlencoded'
+                },
+                body: params.toString(),
+                signal: AbortSignal.timeout(10000)
+            }
+        );
+
+        if (!res.ok) {
+            const errText = await res.text();
+            throw new Error(`Twilio SMS error (${res.status}): ${errText}`);
+        }
+
+        return {
+            success: true,
+            simulated: false,
+            message: 'Message sent.'
+        };
+    }
+
+    if (SMS_API_KEY) {
+        const numbersParam = normalizePhoneDigits10OrCountry(e164Phone).replace(/^91/, '');
+        const params = new URLSearchParams({
+            authorization: SMS_API_KEY,
+            route: 'q',
+            message: cleanMsg,
+            language: 'english',
+            flash: '0',
+            numbers: numbersParam
+        });
+
+        const res = await fetch(`https://www.fast2sms.com/dev/bulkV2?${params.toString()}`, {
+            method: 'GET',
+            signal: AbortSignal.timeout(10000)
+        });
+
+        if (!res.ok) {
+            const errText = await res.text();
+            throw new Error(`Fast2SMS error (${res.status}): ${errText}`);
+        }
+
+        const data = await res.json().catch(() => ({}));
+        if (data && data.return === false) {
+            throw new Error(data.message || 'Fast2SMS rejected request');
+        }
+
+        return {
+            success: true,
+            simulated: false,
+            message: 'Message sent.'
+        };
+    }
+
+    return {
+        success: false,
+        simulated: false,
+        message: 'SMS provider credentials (SMS_API_KEY or Twilio variables) are not set in Railway Variables.'
+    };
+}
+
+function buildUpdateMessageText({
     employeeName,
     advanceAmount = 0,
     deductedAmount = 0,
@@ -253,25 +376,32 @@ function buildUpdateEmailContent({
 
     const displayDate = String(formattedDate || entryDate || getNowDateTime().split(' ')[0]).trim();
 
-    let summaryLine = '';
     if (message && String(message).trim()) {
-        summaryLine = String(message).trim();
-    } else if (isNotUpdated || statusChoice === 'Not Updated' || (adv === 0 && ded === 0 && !statusChoice)) {
-        summaryLine = `Hello ${safeName}, your advance/deduction record for ${displayDate} is marked as Not Updated.`;
-    } else if (statusChoice === 'Cleared' || (ded > 0 && bal <= 0)) {
-        const dedPart = ded > 0 ? ` Deduction: Rs.${ded.toFixed(2)}.` : '';
-        summaryLine = `Hello ${safeName}, on ${displayDate}, your advance balance is CLEARED (Balance: Rs.0.00).${dedPart}`;
-    } else {
-        const parts = [];
-        if (adv > 0) parts.push(`Advance: Rs.${adv.toFixed(2)}`);
-        if (ded > 0) parts.push(`Deduction: Rs.${ded.toFixed(2)}`);
-        if (statusChoice === 'Pending') {
-            parts.push(`Status: Pending (Balance: Rs.${bal.toFixed(2)})`);
-        } else {
-            parts.push(`Balance: Rs.${bal.toFixed(2)}`);
-        }
-        summaryLine = `Hello ${safeName}, on ${displayDate}, ${parts.join(' | ')}.`;
+        return String(message).trim();
     }
+    if (isNotUpdated || statusChoice === 'Not Updated' || (adv === 0 && ded === 0 && !statusChoice)) {
+        return `${COMPANY_NAME}: Hello ${safeName}, your advance/deduction record for ${displayDate} is marked as Not Updated. Balance: Rs.${bal.toFixed(2)}.`;
+    }
+    if (statusChoice === 'Cleared' || (ded > 0 && bal <= 0)) {
+        const dedPart = ded > 0 ? ` Deduction: Rs.${ded.toFixed(2)}.` : '';
+        return `${COMPANY_NAME}: Hello ${safeName}, on ${displayDate}, your advance balance is CLEARED (Balance: Rs.0.00).${dedPart}`;
+    }
+
+    const parts = [];
+    if (adv > 0) parts.push(`Advance: Rs.${adv.toFixed(2)}`);
+    if (ded > 0) parts.push(`Deduction: Rs.${ded.toFixed(2)}`);
+    if (statusChoice === 'Pending') {
+        parts.push(`Status: Pending (Balance: Rs.${bal.toFixed(2)})`);
+    } else {
+        parts.push(`Balance: Rs.${bal.toFixed(2)}`);
+    }
+    return `${COMPANY_NAME}: Hello ${safeName}, on ${displayDate}, ${parts.join(' | ')}.`;
+}
+
+function buildUpdateEmailContent(params) {
+    const safeName = String(params.employeeName || 'Employee').trim();
+    const displayDate = String(params.formattedDate || params.entryDate || getNowDateTime().split(' ')[0]).trim();
+    const summaryLine = buildUpdateMessageText(params);
 
     const subject = `${COMPANY_NAME} - Record Update (${displayDate}) - ${safeName}`;
     const text = [
@@ -300,17 +430,20 @@ function buildUpdateEmailContent({
 // AUTH & OTP ROUTES
 app.post('/api/otp/send', async (req, res) => {
     try {
-        const email = normalizeEmail(req.body?.email || req.body?.contact);
+        const rawContact = String(req.body?.contact || req.body?.email || req.body?.phone || '').trim();
+        const email = normalizeEmail(req.body?.email || (isValidEmail(rawContact) ? rawContact : ''));
+        const phone = sanitizeEmployeePhone(req.body?.phone || (isValidPhone(rawContact) ? rawContact : ''));
         const purpose = String(req.body?.purpose || 'register').trim().toLowerCase();
 
-        if (!isValidEmail(email)) {
-            return res.json({ success: false, message: 'Please enter a valid Email Address.' });
+        if (!isValidEmail(email) && !phone) {
+            return res.json({ success: false, message: 'Please enter a valid Email Address or Phone Number.' });
         }
 
         const otp = String(crypto.randomInt(100000, 999999));
         const expiresInSeconds = 60;
         const expiresAt = Date.now() + expiresInSeconds * 1000;
-        const cacheKey = `${purpose}:${email}`;
+        const contactKey = phone || email;
+        const cacheKey = `${purpose}:${contactKey}`;
 
         otpStore.set(cacheKey, {
             otp,
@@ -319,6 +452,36 @@ app.post('/api/otp/send', async (req, res) => {
         });
 
         const purposeLabel = purpose === 'reset' ? 'Password Reset' : 'Account Registration';
+
+        if (phone) {
+            try {
+                const smsResult = await sendNormalSms({
+                    to: phone,
+                    message: `${COMPANY_NAME}: Your 6-digit OTP for ${purposeLabel} is ${otp}. Valid for 1 minute.`
+                });
+                if (!smsResult.success) {
+                    otpStore.delete(cacheKey);
+                    return res.json({
+                        success: false,
+                        message: smsResult.message || 'Failed to send SMS OTP.'
+                    });
+                }
+                return res.json({
+                    success: true,
+                    channel: 'sms',
+                    expiresInSeconds,
+                    message: 'Message sent.'
+                });
+            } catch (smsErr) {
+                console.error('SMS OTP error:', smsErr.message);
+                otpStore.delete(cacheKey);
+                return res.json({
+                    success: false,
+                    message: 'Unable to send SMS OTP right now. Please check SMS settings.'
+                });
+            }
+        }
+
         const mailResult = await dispatchEmail({
             to: email,
             subject: `${COMPANY_NAME} - ${purposeLabel} OTP`,
@@ -343,8 +506,9 @@ app.post('/api/otp/send', async (req, res) => {
 
         return res.json({
             success: true,
+            channel: 'email',
             expiresInSeconds,
-            message: mailResult.message || `6-digit OTP sent to ${email}.`
+            message: 'Message sent.'
         });
     } catch (err) {
         console.error('OTP send error:', err);
@@ -353,16 +517,19 @@ app.post('/api/otp/send', async (req, res) => {
 });
 
 app.post('/api/otp/verify', (req, res) => {
-    const email = normalizeEmail(req.body?.email || req.body?.contact);
+    const rawContact = String(req.body?.contact || req.body?.email || req.body?.phone || '').trim();
+    const email = normalizeEmail(req.body?.email || (isValidEmail(rawContact) ? rawContact : ''));
+    const phone = sanitizeEmployeePhone(req.body?.phone || (isValidPhone(rawContact) ? rawContact : ''));
+    const contactKey = phone || email;
     const purpose = String(req.body?.purpose || 'register').trim().toLowerCase();
     const otp = String(req.body?.otp || '').trim();
 
-    const record = otpStore.get(`${purpose}:${email}`);
+    const record = otpStore.get(`${purpose}:${contactKey}`);
     if (!record) {
         return res.json({ success: false, message: 'OTP not found. Please request a new OTP.' });
     }
     if (Date.now() > record.expiresAt) {
-        otpStore.delete(`${purpose}:${email}`);
+        otpStore.delete(`${purpose}:${contactKey}`);
         return res.json({ success: false, message: 'OTP has expired. Please click Resend.' });
     }
     if (record.otp !== otp) {
@@ -370,31 +537,41 @@ app.post('/api/otp/verify', (req, res) => {
     }
 
     record.verified = true;
-    otpStore.set(`${purpose}:${email}`, record);
+    otpStore.set(`${purpose}:${contactKey}`, record);
 
     return res.json({ success: true, message: 'OTP verified successfully.' });
 });
 
 app.post('/api/register', (req, res) => {
     const username = String(req.body?.username || '').trim();
-    const email = normalizeEmail(req.body?.email || req.body?.contact);
+    const rawContact = String(req.body?.contact || req.body?.email || req.body?.phone || '').trim();
+    const email = normalizeEmail(req.body?.email || (isValidEmail(rawContact) ? rawContact : ''));
+    const phone = sanitizeEmployeePhone(req.body?.phone || (isValidPhone(rawContact) ? rawContact : ''));
+    const contactKey = phone || email;
     const password = String(req.body?.password || '');
 
     if (username.length < 3) {
         return res.json({ success: false, message: 'Username must be at least 3 characters.' });
     }
-    if (!isValidEmail(email)) {
-        return res.json({ success: false, message: 'Valid email address is required.' });
+    if (!contactKey) {
+        return res.json({ success: false, message: 'Valid email address or phone number is required.' });
     }
     if (password.length < 4) {
         return res.json({ success: false, message: 'Password must be at least 4 characters.' });
     }
 
-    const existingIndex = store.users.findIndex((u) => normalizeEmail(u.email) === email);
+    const existingIndex = store.users.findIndex(
+        (u) =>
+            (email && normalizeEmail(u.email) === email) ||
+            (phone && sanitizeEmployeePhone(u.phone) === phone) ||
+            String(u.id).toLowerCase() === contactKey.toLowerCase()
+    );
+
     const userRecord = {
-        id: existingIndex >= 0 ? store.users[existingIndex].id : email,
+        id: existingIndex >= 0 ? store.users[existingIndex].id : contactKey,
         username,
-        email,
+        email: email || '',
+        phone: phone || '',
         passwordHash: hashPassword(password),
         updatedAt: getNowDateTime()
     };
@@ -405,39 +582,50 @@ app.post('/api/register', (req, res) => {
         store.users.push({ ...userRecord, createdAt: getNowDateTime() });
     }
 
-    otpStore.delete(`register:${email}`);
+    otpStore.delete(`register:${contactKey}`);
     saveStore();
 
     return res.json({ success: true, message: 'Registration successful.' });
 });
 
 app.post('/api/login', (req, res) => {
-    const email = normalizeEmail(req.body?.email || req.body?.contact);
+    const rawContact = String(req.body?.contact || req.body?.email || req.body?.phone || '').trim();
+    const email = normalizeEmail(req.body?.email || (isValidEmail(rawContact) ? rawContact : ''));
+    const phone = sanitizeEmployeePhone(req.body?.phone || (isValidPhone(rawContact) ? rawContact : ''));
+    const contactKey = phone || email;
     const password = String(req.body?.password || '');
 
-    if (!isValidEmail(email) || !password) {
-        return res.json({ success: false, message: 'Please enter valid email address and password.' });
+    if (!contactKey || !password) {
+        return res.json({ success: false, message: 'Please enter valid email address or phone number and password.' });
     }
 
-    const user = store.users.find((u) => normalizeEmail(u.email) === email);
+    const user = store.users.find(
+        (u) =>
+            (email && normalizeEmail(u.email) === email) ||
+            (phone && sanitizeEmployeePhone(u.phone) === phone) ||
+            String(u.id).toLowerCase() === contactKey.toLowerCase()
+    );
+
     if (user && user.passwordHash) {
         if (!verifyPassword(password, user.passwordHash)) {
-            return res.json({ success: false, message: 'Invalid email address or password.' });
+            return res.json({ success: false, message: 'Invalid email address, phone number, or password.' });
         }
-        const derivedName = user.username || email.split('@')[0];
+        const derivedName = user.username || (email ? email.split('@')[0] : phone);
         return res.json({
             success: true,
-            userId: email,
-            email,
+            userId: contactKey,
+            email: email || '',
+            phone: phone || '',
             username: derivedName
         });
     }
 
-    const derivedName = email.split('@')[0];
+    const derivedName = email ? email.split('@')[0] : phone;
     store.users.push({
-        id: email,
+        id: contactKey,
         username: derivedName,
-        email,
+        email: email || '',
+        phone: phone || '',
         passwordHash: hashPassword(password),
         createdAt: getNowDateTime()
     });
@@ -445,38 +633,49 @@ app.post('/api/login', (req, res) => {
 
     return res.json({
         success: true,
-        userId: email,
-        email,
+        userId: contactKey,
+        email: email || '',
+        phone: phone || '',
         username: derivedName
     });
 });
 
 app.post('/api/password/reset', (req, res) => {
-    const email = normalizeEmail(req.body?.email || req.body?.contact);
+    const rawContact = String(req.body?.contact || req.body?.email || req.body?.phone || '').trim();
+    const email = normalizeEmail(req.body?.email || (isValidEmail(rawContact) ? rawContact : ''));
+    const phone = sanitizeEmployeePhone(req.body?.phone || (isValidPhone(rawContact) ? rawContact : ''));
+    const contactKey = phone || email;
     const newPassword = String(req.body?.newPassword || '');
 
-    if (!isValidEmail(email)) {
-        return res.json({ success: false, message: 'Invalid email address.' });
+    if (!contactKey) {
+        return res.json({ success: false, message: 'Invalid email address or phone number.' });
     }
     if (newPassword.length < 4) {
         return res.json({ success: false, message: 'Password must be at least 4 characters.' });
     }
 
-    const existingIndex = store.users.findIndex((u) => normalizeEmail(u.email) === email);
+    const existingIndex = store.users.findIndex(
+        (u) =>
+            (email && normalizeEmail(u.email) === email) ||
+            (phone && sanitizeEmployeePhone(u.phone) === phone) ||
+            String(u.id).toLowerCase() === contactKey.toLowerCase()
+    );
+
     if (existingIndex >= 0) {
         store.users[existingIndex].passwordHash = hashPassword(newPassword);
         store.users[existingIndex].updatedAt = getNowDateTime();
     } else {
         store.users.push({
-            id: email,
-            username: email.split('@')[0],
-            email,
+            id: contactKey,
+            username: email ? email.split('@')[0] : phone,
+            email: email || '',
+            phone: phone || '',
             passwordHash: hashPassword(newPassword),
             createdAt: getNowDateTime()
         });
     }
 
-    otpStore.delete(`reset:${email}`);
+    otpStore.delete(`reset:${contactKey}`);
     saveStore();
 
     return res.json({ success: true, message: 'Password updated successfully.' });
@@ -486,11 +685,11 @@ app.post('/api/logout', (req, res) => {
     return res.json({ success: true, message: 'Logged out.' });
 });
 
-// PER-EMAIL EMPLOYEE ADVANCE & LEDGER ROUTES
+// PER-ACCOUNT EMPLOYEE ADVANCE & LEDGER ROUTES
 app.get('/api/advances', requireAccount, (req, res) => {
     const accountEmail = req.accountEmail;
     const list = store.employees
-        .filter((e) => normalizeEmail(e.ownerEmail || e.userId) === accountEmail)
+        .filter((e) => String(e.ownerEmail || e.userId || '').toLowerCase() === accountEmail.toLowerCase())
         .map((e) => {
             const totalAdvance = parseAmount(e.totalAdvance);
             const totalDeducted = parseAmount(e.totalDeducted);
@@ -501,6 +700,7 @@ app.get('/api/advances', requireAccount, (req, res) => {
             return {
                 ...e,
                 email: sanitizeEmployeeEmail(e.email),
+                phone: sanitizeEmployeePhone(e.phone),
                 totalAdvance,
                 totalDeducted,
                 balance,
@@ -516,6 +716,7 @@ app.post('/api/advances/add', requireAccount, (req, res) => {
     const employeeId = String(req.body?.employeeId || '').trim();
     const empName = String(req.body?.empName || '').trim();
     const empEmail = sanitizeEmployeeEmail(req.body?.email);
+    const empPhone = sanitizeEmployeePhone(req.body?.phone);
     const advanceAmount = parseAmount(req.body?.advanceAmount);
     const deductedAmount = parseAmount(req.body?.deductedAmount);
     const statusOption = String(req.body?.statusOption || '').trim();
@@ -527,7 +728,7 @@ app.post('/api/advances/add', requireAccount, (req, res) => {
 
     let emp = store.employees.find(
         (e) =>
-            normalizeEmail(e.ownerEmail || e.userId) === accountEmail &&
+            String(e.ownerEmail || e.userId || '').toLowerCase() === accountEmail.toLowerCase() &&
             String(e.id).toLowerCase() === employeeId.toLowerCase()
     );
 
@@ -538,6 +739,7 @@ app.post('/api/advances/add', requireAccount, (req, res) => {
             userId: accountEmail,
             name: empName,
             email: empEmail,
+            phone: empPhone,
             totalAdvance: 0,
             totalDeducted: 0,
             balance: 0,
@@ -550,6 +752,7 @@ app.post('/api/advances/add', requireAccount, (req, res) => {
         emp.userId = accountEmail;
         emp.name = empName;
         emp.email = empEmail || sanitizeEmployeeEmail(emp.email);
+        emp.phone = empPhone || sanitizeEmployeePhone(emp.phone);
         emp.totalAdvance = parseAmount(emp.totalAdvance);
         emp.totalDeducted = parseAmount(emp.totalDeducted);
         emp.lastUpdated = entryDate;
@@ -592,14 +795,14 @@ app.post('/api/advances/add', requireAccount, (req, res) => {
     }
 
     saveStore();
-    return res.json({ success: true, employee: emp });
+    return res.json({ success: true, message: 'Message sent.', employee: emp });
 });
 
 app.put('/api/advances/:id/update-name', requireAccount, (req, res) => {
     const accountEmail = req.accountEmail;
     const empId = String(req.params.id || '').trim();
     const emp = store.employees.find(
-        (e) => normalizeEmail(e.ownerEmail || e.userId) === accountEmail && String(e.id) === empId
+        (e) => String(e.ownerEmail || e.userId || '').toLowerCase() === accountEmail.toLowerCase() && String(e.id) === empId
     );
 
     if (!emp) {
@@ -609,19 +812,22 @@ app.put('/api/advances/:id/update-name', requireAccount, (req, res) => {
     const nextName = String(req.body?.name || '').trim();
     const nextEmail =
         req.body?.email !== undefined ? sanitizeEmployeeEmail(req.body.email) : sanitizeEmployeeEmail(emp.email);
+    const nextPhone =
+        req.body?.phone !== undefined ? sanitizeEmployeePhone(req.body.phone) : sanitizeEmployeePhone(emp.phone);
     const statusOption = String(req.body?.statusOption || '').trim();
     const entryDate = String(req.body?.entryDate || getNowDateTime()).trim();
 
     if (nextName) {
         emp.name = nextName;
         store.transactions.forEach((tx) => {
-            if (normalizeEmail(tx.ownerEmail || tx.userId) === accountEmail && String(tx.employeeId) === empId) {
+            if (String(tx.ownerEmail || tx.userId || '').toLowerCase() === accountEmail.toLowerCase() && String(tx.employeeId) === empId) {
                 tx.employeeName = nextName;
             }
         });
     }
 
     emp.email = nextEmail;
+    emp.phone = nextPhone;
     emp.totalAdvance = parseAmount(emp.totalAdvance);
     emp.totalDeducted = parseAmount(emp.totalDeducted);
     emp.lastUpdated = entryDate;
@@ -635,7 +841,7 @@ app.put('/api/advances/:id/update-name', requireAccount, (req, res) => {
     }
 
     saveStore();
-    return res.json({ success: true, employee: emp });
+    return res.json({ success: true, message: 'Message sent.', employee: emp });
 });
 
 app.post('/api/advances/import', requireAccount, (req, res) => {
@@ -653,6 +859,7 @@ app.post('/api/advances/import', requireAccount, (req, res) => {
         if (!id || !name) return;
 
         const empEmail = sanitizeEmployeeEmail(r.email);
+        const empPhone = sanitizeEmployeePhone(r.phone);
         const totalAdvance = parseAmount(r.totalAdvance);
         const totalDeducted = parseAmount(r.totalDeducted);
         const balance = Math.max(0, totalAdvance - totalDeducted);
@@ -660,7 +867,7 @@ app.post('/api/advances/import', requireAccount, (req, res) => {
 
         const existingIndex = store.employees.findIndex(
             (e) =>
-                normalizeEmail(e.ownerEmail || e.userId) === accountEmail &&
+                String(e.ownerEmail || e.userId || '').toLowerCase() === accountEmail.toLowerCase() &&
                 String(e.id).toLowerCase() === id.toLowerCase()
         );
 
@@ -670,6 +877,7 @@ app.post('/api/advances/import', requireAccount, (req, res) => {
             userId: accountEmail,
             name,
             email: empEmail,
+            phone: empPhone,
             totalAdvance,
             totalDeducted,
             balance,
@@ -691,7 +899,7 @@ app.post('/api/advances/import', requireAccount, (req, res) => {
 
 app.delete('/api/advances/all', requireAccount, (req, res) => {
     const accountEmail = req.accountEmail;
-    store.employees = store.employees.filter((e) => normalizeEmail(e.ownerEmail || e.userId) !== accountEmail);
+    store.employees = store.employees.filter((e) => String(e.ownerEmail || e.userId || '').toLowerCase() !== accountEmail.toLowerCase());
     saveStore();
     return res.json({ success: true, message: 'All employee records deleted.' });
 });
@@ -702,7 +910,7 @@ app.delete('/api/advances/:id', requireAccount, (req, res) => {
     const beforeLen = store.employees.length;
 
     store.employees = store.employees.filter(
-        (e) => !(normalizeEmail(e.ownerEmail || e.userId) === accountEmail && String(e.id) === empId)
+        (e) => !(String(e.ownerEmail || e.userId || '').toLowerCase() === accountEmail.toLowerCase() && String(e.id) === empId)
     );
 
     if (store.employees.length === beforeLen) {
@@ -713,16 +921,16 @@ app.delete('/api/advances/:id', requireAccount, (req, res) => {
     return res.json({ success: true, message: 'Employee record deleted.' });
 });
 
-// PER-EMAIL TRANSACTION HISTORY ROUTES
+// PER-ACCOUNT TRANSACTION HISTORY ROUTES
 app.get('/api/reports/history', requireAccount, (req, res) => {
     const accountEmail = req.accountEmail;
-    const txns = store.transactions.filter((t) => normalizeEmail(t.ownerEmail || t.userId) === accountEmail);
+    const txns = store.transactions.filter((t) => String(t.ownerEmail || t.userId || '').toLowerCase() === accountEmail.toLowerCase());
     return res.json(txns);
 });
 
 app.delete('/api/reports/history/all', requireAccount, (req, res) => {
     const accountEmail = req.accountEmail;
-    store.transactions = store.transactions.filter((t) => normalizeEmail(t.ownerEmail || t.userId) !== accountEmail);
+    store.transactions = store.transactions.filter((t) => String(t.ownerEmail || t.userId || '').toLowerCase() !== accountEmail.toLowerCase());
     saveStore();
     return res.json({ success: true, message: 'All transaction history deleted.' });
 });
@@ -733,7 +941,7 @@ app.delete('/api/reports/history/:transactionId', requireAccount, (req, res) => 
     const beforeLen = store.transactions.length;
 
     store.transactions = store.transactions.filter(
-        (t) => !(normalizeEmail(t.ownerEmail || t.userId) === accountEmail && Number(t.transactionId) === txnId)
+        (t) => !(String(t.ownerEmail || t.userId || '').toLowerCase() === accountEmail.toLowerCase() && Number(t.transactionId) === txnId)
     );
 
     if (store.transactions.length === beforeLen) {
@@ -744,11 +952,12 @@ app.delete('/api/reports/history/:transactionId', requireAccount, (req, res) => 
     return res.json({ success: true, message: 'Transaction deleted.' });
 });
 
-// EMAIL NOTIFICATION ROUTE WITH DATE
+// EMAIL OR NORMAL SMS NOTIFICATION ROUTE
 app.post('/api/notifications/send', requireAccount, async (req, res) => {
     try {
         const {
             to,
+            phone,
             email,
             employeeName,
             advanceAmount = 0,
@@ -761,9 +970,38 @@ app.post('/api/notifications/send', requireAccount, async (req, res) => {
             message
         } = req.body || {};
 
-        const recipient = sanitizeEmployeeEmail(email || to);
-        if (!recipient) {
-            return res.status(400).json({ success: false, message: 'Valid employee email is required.' });
+        const recipientPhone = sanitizeEmployeePhone(phone || (isValidPhone(to) ? to : ''));
+        const recipientEmail = sanitizeEmployeeEmail(email || (isValidEmail(to) ? to : ''));
+
+        if (!recipientPhone && !recipientEmail) {
+            return res.status(400).json({ success: false, message: 'Valid employee phone number or email is required.' });
+        }
+
+        const summaryLine = buildUpdateMessageText({
+            employeeName,
+            advanceAmount,
+            deductedAmount,
+            balanceAmount,
+            statusChoice,
+            isNotUpdated,
+            entryDate,
+            formattedDate,
+            message
+        });
+
+        if (recipientPhone) {
+            const smsResult = await sendNormalSms({
+                to: recipientPhone,
+                message: summaryLine
+            });
+            return res.json({
+                success: smsResult.success,
+                channel: 'sms',
+                simulated: Boolean(smsResult.simulated),
+                message: smsResult.success ? 'Message sent.' : smsResult.message,
+                detail: smsResult.message,
+                summaryLine
+            });
         }
 
         const content = buildUpdateEmailContent({
@@ -779,7 +1017,7 @@ app.post('/api/notifications/send', requireAccount, async (req, res) => {
         });
 
         const result = await dispatchEmail({
-            to: recipient,
+            to: recipientEmail,
             subject: content.subject,
             text: content.text,
             html: content.html
@@ -787,13 +1025,15 @@ app.post('/api/notifications/send', requireAccount, async (req, res) => {
 
         return res.json({
             success: result.success,
+            channel: 'email',
             simulated: Boolean(result.simulated),
-            message: result.message,
+            message: result.success ? 'Message sent.' : result.message,
+            detail: result.message,
             summaryLine: content.summaryLine
         });
     } catch (err) {
-        console.error('Error sending notification email:', err);
-        return res.status(500).json({ success: false, message: 'Failed to send email notification.' });
+        console.error('Error sending notification:', err);
+        return res.status(500).json({ success: false, message: 'Failed to send notification.' });
     }
 });
 
