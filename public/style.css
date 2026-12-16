@@ -50,6 +50,43 @@ body {
 }
 
 /* =========================================================
+   MESSAGE SENT AUTO-DISMISS TOAST (2.8s VISIBLE -> FADE OUT)
+   ========================================================= */
+
+.message-toast {
+    position: fixed;
+    top: 22px;
+    right: 22px;
+    z-index: 10000;
+    max-width: 380px;
+    padding: 13px 18px;
+    border-radius: 12px;
+    background: #15803d;
+    color: #ffffff;
+    font-size: 14px;
+    font-weight: 700;
+    box-shadow: 0 14px 32px rgba(21, 128, 61, 0.32);
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    opacity: 1;
+    transform: translateY(0);
+    transition: opacity 0.45s ease, transform 0.45s ease;
+}
+
+.message-toast--error {
+    background: #b91c1c;
+    box-shadow: 0 14px 32px rgba(185, 28, 28, 0.32);
+}
+
+.message-toast--hide {
+    opacity: 0;
+    transform: translateY(-10px);
+    pointer-events: none;
+}
+
+/* =========================================================
    AUTHENTICATION BACKGROUND & CARDS (LOGIN / REGISTER / RESET)
    ========================================================= */
 
@@ -112,7 +149,6 @@ body.has-auth-bg {
     color: var(--text-secondary);
 }
 
-/* Hide subtitle in Auth Cards */
 #login-container .subtitle,
 #login-container .role-subtitle,
 #register-container .subtitle,
@@ -123,7 +159,6 @@ body.has-auth-bg {
     display: none !important;
 }
 
-/* Registration 3-Step Pills */
 .reg-steps,
 .reg-steps-bar,
 .step-pills {
@@ -160,7 +195,6 @@ body.has-auth-bg {
     border-color: #bbf7d0;
 }
 
-/* Auth Form Groups & Inputs */
 #login-container .form-group,
 #login-container .input-group,
 #register-container .form-group,
@@ -190,13 +224,16 @@ body.has-auth-bg {
 
 #login-container input[type="text"],
 #login-container input[type="email"],
+#login-container input[type="tel"],
 #login-container input[type="password"],
 #register-container input[type="text"],
 #register-container input[type="email"],
+#register-container input[type="tel"],
 #register-container input[type="password"],
 #register-container input[type="number"],
 #forgot-container input[type="text"],
 #forgot-container input[type="email"],
+#forgot-container input[type="tel"],
 #forgot-container input[type="password"] {
     width: 100%;
     height: 44px;
@@ -400,7 +437,6 @@ body.has-auth-bg {
     font-weight: 600;
 }
 
-/* 3D Page-Turn Transitions */
 .page-turn-out-register {
     animation: turnOutRight 0.52s ease forwards;
 }
@@ -450,7 +486,7 @@ body.has-auth-bg {
     display: flex;
     align-items: center;
     justify-content: center;
-    padding: 20px;
+    padding: 16px;
     background: rgba(15, 23, 42, 0.54);
     backdrop-filter: blur(4px);
 }
@@ -505,6 +541,37 @@ body.has-auth-bg {
     padding: 24px;
     box-shadow: 0 24px 60px rgba(15, 23, 42, 0.35);
     animation: modalPopIn 0.22s ease-out;
+}
+
+.modal-card--compact {
+    max-width: 450px;
+    max-height: 88vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    padding: 20px 22px;
+}
+
+.edit-modal-scroll {
+    overflow-y: auto;
+    max-height: calc(88vh - 76px);
+    padding-right: 4px;
+}
+
+.modal-card--compact .form-group {
+    margin-bottom: 11px;
+}
+
+.modal-card--compact input,
+.modal-card--compact select {
+    padding: 8px 11px;
+    font-size: 13.5px;
+}
+
+.modal-card--compact .modal-actions {
+    margin-top: 14px;
+    padding-top: 10px;
+    border-top: 1px solid var(--border-light);
 }
 
 .modal-card .form-group {
@@ -668,7 +735,7 @@ body.has-auth-bg {
     flex-wrap: wrap;
     gap: 10px;
     padding: 16px 28px 0;
-    max-width: 1360px;
+    max-width: 1280px;
     margin: 0 auto;
 }
 
@@ -691,19 +758,28 @@ body.has-auth-bg {
     box-shadow: 0 6px 16px rgba(2, 132, 199, 0.24);
 }
 
-.dashboard-content {
-    max-width: 1360px;
+.dashboard-content,
+.contained-dashboard {
+    max-width: 1280px;
     margin: 0 auto;
     padding: 20px 28px 44px;
 }
 
-.card-panel {
+.card-panel,
+.contained-panel {
     background: var(--surface-bg);
     border: 1px solid var(--border-light);
     border-radius: var(--radius-md);
-    padding: 24px;
+    padding: 22px 24px;
     box-shadow: var(--shadow-soft);
     margin-bottom: 22px;
+    max-width: 100%;
+    overflow: hidden;
+}
+
+.contained-table-wrap {
+    max-height: 62vh;
+    overflow: auto;
 }
 
 .card-panel h2,
@@ -712,7 +788,6 @@ body.has-auth-bg {
     color: var(--text-primary);
 }
 
-/* Entry Form Grid: 3 columns x 2 rows */
 .entry-grid,
 .ordered-entry-grid {
     display: grid;
@@ -970,7 +1045,7 @@ table.data-table tbody tr:hover {
 }
 
 /* =========================================================
-   DARK MODE SUPPORT (HIGH CONTRAST LABELS & CONTROLS)
+   DARK MODE SUPPORT
    ========================================================= */
 
 body.dark-mode {
@@ -1064,7 +1139,7 @@ body.dark-mode table.data-table thead th {
 }
 
 /* =========================================================
-   PRINT STYLES (PROPER TABLE OUTLINES)
+   PRINT STYLES
    ========================================================= */
 
 @media print {
@@ -1073,7 +1148,8 @@ body.dark-mode table.data-table thead th {
     .feature-tabs-bar,
     .ledger-actions,
     .filter-bar,
-    #csv-import-summary-banner {
+    #csv-import-summary-banner,
+    .message-toast {
         display: none !important;
     }
 
@@ -1142,5 +1218,12 @@ body.dark-mode table.data-table thead th {
     .feature-tabs-bar {
         padding-left: 14px;
         padding-right: 14px;
+    }
+
+    .message-toast {
+        left: 14px;
+        right: 14px;
+        max-width: none;
+        top: 14px;
     }
 }
