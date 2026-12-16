@@ -2,7 +2,6 @@ const express = require('express');
 const path = require('path');
 const crypto = require('crypto');
 const fs = require('fs');
-const nodemailer = require('nodemailer');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -163,60 +162,20 @@ function requireAccount(req, res, next) {
 
 const otpStore = new Map();
 
-function createMailTransporter() {
-    const timeouts = {
-        connectionTimeout: 10000,
-        greetingTimeout: 10000,
-        socketTimeout: 15000
-    };
-
-    const host = process.env.SMTP_HOST;
-    const port = Number(process.env.SMTP_PORT || 587);
-    const user = process.env.SMTP_USER;
-    const pass = process.env.SMTP_PASS;
-
-    if (host && user && pass) {
-        return nodemailer.createTransport({
-            host,
-            port,
-            secure: port === 465,
-            auth: { user, pass },
-            ...timeouts
-        });
-    }
-
-    const gmailUser = process.env.GMAIL_USER || process.env.EMAIL_USER;
-    const gmailPass = (process.env.GMAIL_APP_PASSWORD || process.env.EMAIL_PASS || '').replace(/\s+/g, '');
-
-    if (gmailUser && gmailPass) {
-        return nodemailer.createTransport({
-            service: 'gmail',
-            auth: {
-                user: gmailUser,
-                pass: gmailPass
-            },
-            ...timeouts
-        });
-    }
-
-    return null;
-}
-
-const mailTransporter = createMailTransporter();
-const RESEND_API_KEY = String(process.env.EMAIL_API_KEY || process.env.RESEND_API_KEY || '').trim();
-const FROM_ADDRESS =
-    String(
-        process.env.FROM_EMAIL ||
-        process.env.MAIL_FROM ||
-        process.env.GMAIL_USER ||
-        process.env.SMTP_USER ||
-        process.env.EMAIL_USER ||
-        'onboarding@resend.dev'
-    ).trim();
+const RESEND_API_KEY = String(process.env.RESEND_API_KEY || process.env.EMAIL_API_KEY || '').trim();
+const FROM_ADDRESS = String(
+    process.env.FROM_EMAIL ||
+    process.env.MAIL_FROM ||
+    'onboarding@resend.dev'
+).trim();
 
 async function sendViaResendApi({ to, subject, text, html }) {
     if (!RESEND_API_KEY) {
-        return { handled: false };
+        return {
+            success: false,
+            simulated: false,
+            message: 'RESEND_API_KEY is not configured. Please set RESEND_API_KEY in environment variables.'
+        };
     }
 
     const response = await fetch('https://api.resend.com/emails', {
@@ -241,12 +200,9 @@ async function sendViaResendApi({ to, subject, text, html }) {
     }
 
     return {
-        handled: true,
-        result: {
-            success: true,
-            simulated: false,
-            message: `6-digit OTP sent to ${to}.`
-        }
+        success: true,
+        simulated: false,
+        message: `6-digit OTP sent to ${to}.`
     };
 }
 
@@ -256,49 +212,22 @@ async function dispatchEmail({ to, subject, text, html }) {
         return { success: false, message: 'Invalid email address.' };
     }
 
-    if (RESEND_API_KEY) {
-        try {
-            const resendResp = await sendViaResendApi({ to: recipient, subject, text, html });
-            if (resendResp.handled) {
-                return resendResp.result;
-            }
-        } catch (apiErr) {
-            console.error('Resend API send failed:', apiErr.message);
-            return {
-                success: false,
-                simulated: false,
-                message: 'Unable to deliver OTP email right now. Please check EMAIL_API_KEY / FROM_EMAIL settings and try again.'
-            };
-        }
-    }
-
-    if (!mailTransporter) {
+    if (!RESEND_API_KEY) {
         return {
             success: false,
             simulated: false,
-            message: 'Mail service is not configured. Set EMAIL_API_KEY and FROM_EMAIL in Render Environment Variables.'
+            message: 'Resend API is not configured. Set RESEND_API_KEY and FROM_EMAIL in environment variables.'
         };
     }
 
     try {
-        await mailTransporter.sendMail({
-            from: `"${COMPANY_NAME}" <${FROM_ADDRESS}>`,
-            to: recipient,
-            subject,
-            text,
-            html
-        });
-        return {
-            success: true,
-            simulated: false,
-            message: `6-digit OTP sent to ${recipient}.`
-        };
-    } catch (mailErr) {
-        console.error('SMTP send failed:', mailErr.message);
+        return await sendViaResendApi({ to: recipient, subject, text, html });
+    } catch (apiErr) {
+        console.error('Resend API send failed:', apiErr.message);
         return {
             success: false,
             simulated: false,
-            message: 'Unable to deliver OTP email right now. Please check Gmail App Password / network settings and try again.'
+            message: 'Unable to deliver email right now. Please check RESEND_API_KEY and FROM_EMAIL settings and try again.'
         };
     }
 }
