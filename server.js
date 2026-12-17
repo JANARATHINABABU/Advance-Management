@@ -6,7 +6,9 @@ const fs = require('fs');
 const app = express();
 const PORT = process.env.PORT || 3000;
 const COMPANY_NAME = 'STANDARD ENGINEERING ENTERPRISES';
-const DATA_FILE = path.join(__dirname, 'data.json');
+const DATA_FILE = process.env.DATA_FILE
+    ? path.resolve(process.env.DATA_FILE)
+    : path.join(__dirname, 'data.json');
 const ENV_FILE = path.join(__dirname, '.env');
 
 function loadEnvFile(envPath) {
@@ -123,8 +125,16 @@ function createInitialStore() {
     };
 }
 
+function ensureDataDirectory(filePath) {
+    const dir = path.dirname(filePath);
+    if (!fs.existsSync(dir)) {
+        fs.mkdirSync(dir, { recursive: true });
+    }
+}
+
 function loadStore() {
     try {
+        ensureDataDirectory(DATA_FILE);
         if (!fs.existsSync(DATA_FILE)) {
             const initial = createInitialStore();
             fs.writeFileSync(DATA_FILE, JSON.stringify(initial, null, 2), 'utf8');
@@ -157,6 +167,7 @@ let store = loadStore();
 
 function saveStore() {
     try {
+        ensureDataDirectory(DATA_FILE);
         fs.writeFileSync(DATA_FILE, JSON.stringify(store, null, 2), 'utf8');
     } catch (err) {
         console.error('Error saving data store:', err);
@@ -192,46 +203,60 @@ function requireAccount(req, res, next) {
 
 const otpStore = new Map();
 
-const BREVO_API_KEY = String(process.env.EMAIL_API_KEY || process.env.BREVO_API_KEY || '').trim();
-const FROM_ADDRESS = String(
-    process.env.FROM_EMAIL ||
-    process.env.MAIL_FROM ||
-    ''
-).trim();
+function getBrevoApiKey() {
+    return String(process.env.EMAIL_API_KEY || process.env.BREVO_API_KEY || '').trim();
+}
 
-const SMS_API_KEY = String(process.env.SMS_API_KEY || process.env.FAST2SMS_API_KEY || '').trim();
-const SMS_PROVIDER = String(process.env.SMS_PROVIDER || 'fast2sms').trim().toLowerCase();
-const TWILIO_ACCOUNT_SID = String(process.env.TWILIO_ACCOUNT_SID || '').trim();
-const TWILIO_AUTH_TOKEN = String(process.env.TWILIO_AUTH_TOKEN || '').trim();
-const TWILIO_PHONE_NUMBER = String(process.env.TWILIO_PHONE_NUMBER || '').trim();
+function getFromAddress() {
+    return String(process.env.FROM_EMAIL || process.env.MAIL_FROM || '').trim();
+}
+
+function getSmsApiKey() {
+    return String(process.env.SMS_API_KEY || process.env.FAST2SMS_API_KEY || '').trim();
+}
+
+function getSmsProvider() {
+    return String(process.env.SMS_PROVIDER || 'fast2sms').trim().toLowerCase();
+}
+
+function getTwilioConfig() {
+    return {
+        accountSid: String(process.env.TWILIO_ACCOUNT_SID || '').trim(),
+        authToken: String(process.env.TWILIO_AUTH_TOKEN || '').trim(),
+        fromNumber: String(process.env.TWILIO_PHONE_NUMBER || '').trim()
+    };
+}
 
 async function sendViaBrevoApi({ to, subject, text, html }) {
-    if (!BREVO_API_KEY) {
+    const apiKey = getBrevoApiKey();
+    const fromEmail = getFromAddress();
+
+    if (!apiKey) {
         return {
             success: false,
             simulated: false,
-            message: 'EMAIL_API_KEY is not configured. Please set EMAIL_API_KEY in Railway Variables.'
+            message: 'EMAIL_API_KEY is not configured in Railway Variables.'
         };
     }
 
-    if (!FROM_ADDRESS || !isValidEmail(FROM_ADDRESS)) {
+    if (!fromEmail || !isValidEmail(fromEmail)) {
         return {
             success: false,
             simulated: false,
-            message: 'FROM_EMAIL is not configured. Please set a verified sender email in Railway Variables.'
+            message: 'FROM_EMAIL is not configured in Railway Variables.'
         };
     }
 
     const response = await fetch('https://api.brevo.com/v3/smtp/email', {
         method: 'POST',
         headers: {
-            'api-key': BREVO_API_KEY,
+            'api-key': apiKey,
             'Content-Type': 'application/json'
         },
         body: JSON.stringify({
             sender: {
                 name: COMPANY_NAME,
-                email: FROM_ADDRESS
+                email: fromEmail
             },
             to: [{ email: to }],
             subject,
@@ -254,7 +279,7 @@ async function sendViaBrevoApi({ to, subject, text, html }) {
 }
 
 async function dispatchEmail({ to, subject, text, html }) {
-    const recipient = String(to || '').trim();
+    const recipient = normalizeEmail(to);
     if (!isValidEmail(recipient)) {
         return { success: false, message: 'Invalid email address.' };
     }
@@ -282,16 +307,20 @@ async function sendNormalSms({ to, message }) {
         return { success: false, message: 'SMS message text is empty.' };
     }
 
-    if (SMS_PROVIDER === 'twilio' && TWILIO_ACCOUNT_SID && TWILIO_AUTH_TOKEN && TWILIO_PHONE_NUMBER) {
-        const authHeader = Buffer.from(`${TWILIO_ACCOUNT_SID}:${TWILIO_AUTH_TOKEN}`).toString('base64');
+    const provider = getSmsProvider();
+    const twilio = getTwilioConfig();
+    const smsApiKey = getSmsApiKey();
+
+    if (provider === 'twilio' && twilio.accountSid && twilio.authToken && twilio.fromNumber) {
+        const authHeader = Buffer.from(`${twilio.accountSid}:${twilio.authToken}`).toString('base64');
         const params = new URLSearchParams({
-            From: TWILIO_PHONE_NUMBER,
+            From: twilio.fromNumber,
             To: e164Phone,
             Body: cleanMsg
         });
 
         const res = await fetch(
-            `https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(TWILIO_ACCOUNT_SID)}/Messages.json`,
+            `https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(twilio.accountSid)}/Messages.json`,
             {
                 method: 'POST',
                 headers: {
@@ -315,10 +344,10 @@ async function sendNormalSms({ to, message }) {
         };
     }
 
-    if (SMS_API_KEY) {
+    if (smsApiKey) {
         const numbersParam = normalizePhoneDigits10OrCountry(e164Phone).replace(/^91/, '');
         const params = new URLSearchParams({
-            authorization: SMS_API_KEY,
+            authorization: smsApiKey,
             route: 'q',
             message: cleanMsg,
             language: 'english',
@@ -351,7 +380,7 @@ async function sendNormalSms({ to, message }) {
     return {
         success: false,
         simulated: false,
-        message: 'SMS provider credentials (SMS_API_KEY or Twilio variables) are not set in Railway Variables.'
+        message: 'SMS_API_KEY is not configured in Railway Variables.'
     };
 }
 
@@ -362,6 +391,8 @@ function buildUpdateMessageText({
     balanceAmount = null,
     statusChoice = '',
     isNotUpdated = false,
+    notDeductedRequested = false,
+    remark = '',
     entryDate = '',
     formattedDate = '',
     message
@@ -375,9 +406,14 @@ function buildUpdateMessageText({
             : Math.max(0, adv - ded);
 
     const displayDate = String(formattedDate || entryDate || getNowDateTime().split(' ')[0]).trim();
+    const cleanRemark = String(remark || '').trim();
 
     if (message && String(message).trim()) {
         return String(message).trim();
+    }
+    if (notDeductedRequested) {
+        const reasonPart = cleanRemark ? ` (${cleanRemark})` : '';
+        return `${COMPANY_NAME}: Hello ${safeName}, on ${displayDate}, deduction was NOT DEDUCTED${reasonPart}. Current Balance: Rs.${bal.toFixed(2)}.`;
     }
     if (isNotUpdated || statusChoice === 'Not Updated' || (adv === 0 && ded === 0 && !statusChoice)) {
         return `${COMPANY_NAME}: Hello ${safeName}, your advance/deduction record for ${displayDate} is marked as Not Updated. Balance: Rs.${bal.toFixed(2)}.`;
@@ -390,6 +426,7 @@ function buildUpdateMessageText({
     const parts = [];
     if (adv > 0) parts.push(`Advance: Rs.${adv.toFixed(2)}`);
     if (ded > 0) parts.push(`Deduction: Rs.${ded.toFixed(2)}`);
+    if (cleanRemark) parts.push(`Remark: ${cleanRemark}`);
     if (statusChoice === 'Pending') {
         parts.push(`Status: Pending (Balance: Rs.${bal.toFixed(2)})`);
     } else {
@@ -477,7 +514,7 @@ app.post('/api/otp/send', async (req, res) => {
                 otpStore.delete(cacheKey);
                 return res.json({
                     success: false,
-                    message: 'Unable to send SMS OTP right now. Please check SMS settings.'
+                    message: 'Unable to send SMS OTP right now. Please check SMS_API_KEY in Railway Variables.'
                 });
             }
         }
@@ -701,6 +738,7 @@ app.get('/api/advances', requireAccount, (req, res) => {
                 ...e,
                 email: sanitizeEmployeeEmail(e.email),
                 phone: sanitizeEmployeePhone(e.phone),
+                remark: String(e.remark || '').trim(),
                 totalAdvance,
                 totalDeducted,
                 balance,
@@ -719,6 +757,7 @@ app.post('/api/advances/add', requireAccount, (req, res) => {
     const empPhone = sanitizeEmployeePhone(req.body?.phone);
     const advanceAmount = parseAmount(req.body?.advanceAmount);
     const deductedAmount = parseAmount(req.body?.deductedAmount);
+    const remark = String(req.body?.remark || req.body?.reasonNote || '').trim();
     const statusOption = String(req.body?.statusOption || '').trim();
     const entryDate = String(req.body?.entryDate || getNowDateTime()).trim();
 
@@ -740,6 +779,7 @@ app.post('/api/advances/add', requireAccount, (req, res) => {
             name: empName,
             email: empEmail,
             phone: empPhone,
+            remark,
             totalAdvance: 0,
             totalDeducted: 0,
             balance: 0,
@@ -753,6 +793,7 @@ app.post('/api/advances/add', requireAccount, (req, res) => {
         emp.name = empName;
         emp.email = empEmail || sanitizeEmployeeEmail(emp.email);
         emp.phone = empPhone || sanitizeEmployeePhone(emp.phone);
+        if (remark) emp.remark = remark;
         emp.totalAdvance = parseAmount(emp.totalAdvance);
         emp.totalDeducted = parseAmount(emp.totalDeducted);
         emp.lastUpdated = entryDate;
@@ -814,6 +855,10 @@ app.put('/api/advances/:id/update-name', requireAccount, (req, res) => {
         req.body?.email !== undefined ? sanitizeEmployeeEmail(req.body.email) : sanitizeEmployeeEmail(emp.email);
     const nextPhone =
         req.body?.phone !== undefined ? sanitizeEmployeePhone(req.body.phone) : sanitizeEmployeePhone(emp.phone);
+    const nextRemark =
+        req.body?.remark !== undefined || req.body?.reasonNote !== undefined
+            ? String(req.body?.remark ?? req.body?.reasonNote ?? '').trim()
+            : String(emp.remark || '').trim();
     const statusOption = String(req.body?.statusOption || '').trim();
     const entryDate = String(req.body?.entryDate || getNowDateTime()).trim();
 
@@ -828,6 +873,7 @@ app.put('/api/advances/:id/update-name', requireAccount, (req, res) => {
 
     emp.email = nextEmail;
     emp.phone = nextPhone;
+    emp.remark = nextRemark;
     emp.totalAdvance = parseAmount(emp.totalAdvance);
     emp.totalDeducted = parseAmount(emp.totalDeducted);
     emp.lastUpdated = entryDate;
@@ -836,7 +882,7 @@ app.put('/api/advances/:id/update-name', requireAccount, (req, res) => {
         emp.balance = 0;
         emp.status = 'Cleared';
     } else {
-        emp.balance = Math.max(0, emp.totalAdvance - emp.totalDeducted);
+        emp.balance = Math.max(0, parseAmount(emp.totalAdvance) - parseAmount(emp.totalDeducted));
         emp.status = statusOption || (emp.balance <= 0 ? 'Cleared' : 'Pending');
     }
 
@@ -860,6 +906,7 @@ app.post('/api/advances/import', requireAccount, (req, res) => {
 
         const empEmail = sanitizeEmployeeEmail(r.email);
         const empPhone = sanitizeEmployeePhone(r.phone);
+        const remark = String(r.remark || '').trim();
         const totalAdvance = parseAmount(r.totalAdvance);
         const totalDeducted = parseAmount(r.totalDeducted);
         const balance = Math.max(0, totalAdvance - totalDeducted);
@@ -878,6 +925,7 @@ app.post('/api/advances/import', requireAccount, (req, res) => {
             name,
             email: empEmail,
             phone: empPhone,
+            remark,
             totalAdvance,
             totalDeducted,
             balance,
@@ -965,6 +1013,9 @@ app.post('/api/notifications/send', requireAccount, async (req, res) => {
             balanceAmount = null,
             statusChoice = '',
             isNotUpdated = false,
+            notDeductedRequested = false,
+            remark = '',
+            reasonNote = '',
             entryDate = '',
             formattedDate = '',
             message
@@ -972,6 +1023,7 @@ app.post('/api/notifications/send', requireAccount, async (req, res) => {
 
         const recipientPhone = sanitizeEmployeePhone(phone || (isValidPhone(to) ? to : ''));
         const recipientEmail = sanitizeEmployeeEmail(email || (isValidEmail(to) ? to : ''));
+        const cleanRemark = String(remark || reasonNote || '').trim();
 
         if (!recipientPhone && !recipientEmail) {
             return res.status(400).json({ success: false, message: 'Valid employee phone number or email is required.' });
@@ -984,6 +1036,8 @@ app.post('/api/notifications/send', requireAccount, async (req, res) => {
             balanceAmount,
             statusChoice,
             isNotUpdated,
+            notDeductedRequested,
+            remark: cleanRemark,
             entryDate,
             formattedDate,
             message
@@ -1011,6 +1065,8 @@ app.post('/api/notifications/send', requireAccount, async (req, res) => {
             balanceAmount,
             statusChoice,
             isNotUpdated,
+            notDeductedRequested,
+            remark: cleanRemark,
             entryDate,
             formattedDate,
             message
