@@ -46,7 +46,7 @@ const TRANSLATIONS = {
         lightMode: '☀️ Light Mode',
         logout: 'Logout',
         tabEmpDetails: 'Employee details',
-        tabStatement: 'Advance & Deduction Statement',
+        tabStatement: 'Advance & Deduction',
         tabHistory: 'Transaction history',
         recordHeading: 'Record / Update Advance & Deduction',
         selectDateLabel: 'Select Date & Time (Calendar)*',
@@ -65,7 +65,7 @@ const TRANSLATIONS = {
         allEmployeesOption: 'All Employees',
         yearLabel: 'Year:',
         allYearsOption: 'All Years',
-        ledgerTitle: 'ALL EMPLOYEES ADVANCE LEDGER STATEMENT',
+        ledgerTitle: 'ADVANCE & DEDUCTION',
         totalEmployeesLabel: 'Total Employees',
         importCsvBtn: 'Import Excel (CSV)',
         exportCsvBtn: 'Export Excel (CSV)',
@@ -77,6 +77,7 @@ const TRANSLATIONS = {
         colBalance: 'Balance',
         colStatus: 'Status',
         colLastUpdated: 'Last Updated',
+        colRemark: 'Remark',
         colAction: 'Action',
         statusCleared: 'Cleared',
         statusPending: 'Pending',
@@ -107,7 +108,7 @@ const TRANSLATIONS = {
         lightMode: '☀️ வெளிச்ச பயன்முறை',
         logout: 'வெளியேறு',
         tabEmpDetails: 'ஊழியர் விவரங்கள்',
-        tabStatement: 'முன்பணம் & பிடித்த அறிக்கை',
+        tabStatement: 'முன்பணம் & பிடித்தம்',
         tabHistory: 'பரிவர்த்தனை வரலாறு',
         recordHeading: 'முன்பணம் & பிடித்தம் பதிவு / புதுப்பிப்பு',
         selectDateLabel: 'தேதி & நேரம் (நாட்காட்டி)*',
@@ -126,7 +127,7 @@ const TRANSLATIONS = {
         allEmployeesOption: 'அனைத்து ஊழியர்கள்',
         yearLabel: 'ஆண்டு:',
         allYearsOption: 'அனைத்து ஆண்டுகள்',
-        ledgerTitle: 'அனைத்து ஊழியர்கள் முன்பண கணக்கு அறிக்கை',
+        ledgerTitle: 'முன்பணம் & பிடித்தம்',
         totalEmployeesLabel: 'மொத்த ஊழியர்கள்',
         importCsvBtn: 'CSV இறக்குமதி',
         exportCsvBtn: 'CSV ஏற்றுமதி',
@@ -138,6 +139,7 @@ const TRANSLATIONS = {
         colBalance: 'நிலுவைத் தொகை',
         colStatus: 'நிலை',
         colLastUpdated: 'கடைசியாக புதுப்பித்த தேதி & நேரம்',
+        colRemark: 'Remark',
         colAction: 'செயல்',
         statusCleared: 'முடிந்தது',
         statusPending: 'நிலுவையில்',
@@ -168,7 +170,7 @@ const TRANSLATIONS = {
         lightMode: '☀️ लाइट मोड',
         logout: 'लॉगआउट',
         tabEmpDetails: 'कर्मचारी विवरण',
-        tabStatement: 'अग्रिम और कटौती विवरण',
+        tabStatement: 'अग्रिम और कटौती',
         tabHistory: 'लेनदेन इतिहास',
         recordHeading: 'अग्रिम और कटौती दर्ज / अपडेट करें',
         selectDateLabel: 'तारीख और समय (कैलेंडर)*',
@@ -187,7 +189,7 @@ const TRANSLATIONS = {
         allEmployeesOption: 'सभी कर्मचारी',
         yearLabel: 'वर्ष:',
         allYearsOption: 'सभी वर्ष',
-        ledgerTitle: 'सभी कर्मचारियों का अग्रिम खाता विवरण',
+        ledgerTitle: 'अग्रिम और कटौती',
         totalEmployeesLabel: 'कुल कर्मचारी',
         importCsvBtn: 'CSV आयात करें',
         exportCsvBtn: 'CSV निर्यात करें',
@@ -199,6 +201,7 @@ const TRANSLATIONS = {
         colBalance: 'बकाया राशि',
         colStatus: 'स्थिति',
         colLastUpdated: 'अंतिम अपडेट दिनांक व समय',
+        colRemark: 'Remark',
         colAction: 'कार्रवाई',
         statusCleared: 'पूर्ण',
         statusPending: 'बकाया',
@@ -451,10 +454,6 @@ function resolveExportDateOnly(emp) {
     return getTodayISO();
 }
 
-function formatDateOnlyForExport(rawDateTime) {
-    return formatDateOnly(rawDateTime);
-}
-
 function formatDateTimeDisplay(rawDateTime) {
     const str = String(rawDateTime ?? '').trim();
     if (!str || str === '0' || str.includes('#')) return `${getTodayISO()} ${getCurrentTimeHHMMSS()}`;
@@ -686,6 +685,7 @@ function applyLanguage(langCode) {
             : '';
     }
 
+    syncLedgerRemarkHeader();
     populateEmployeeDropdown(rawEmployeesList);
     renderEmployeeLedgerTable(rawEmployeesList);
     filterAndRenderHistory();
@@ -693,6 +693,74 @@ function applyLanguage(langCode) {
     alignForgotPasswordRight();
     arrangeEmployeeDetailsFields();
     syncDropdownOptionsVisibility();
+}
+
+function syncLedgerRemarkHeader() {
+    const table = document.getElementById('records-body')?.closest('table');
+    const headerRow = table?.querySelector('thead tr');
+    if (!headerRow) return;
+
+    let remarkTh = headerRow.querySelector('th[data-remark-col="true"]');
+    const actionTh = Array.from(headerRow.children).find((th) =>
+        /action|செயல்|कार्रवाई/i.test(String(th.textContent || '').trim())
+    );
+
+    if (!remarkTh) {
+        remarkTh = document.createElement('th');
+        remarkTh.setAttribute('data-remark-col', 'true');
+        if (actionTh) {
+            headerRow.insertBefore(remarkTh, actionTh);
+        } else {
+            headerRow.appendChild(remarkTh);
+        }
+    }
+    remarkTh.textContent = t('colRemark');
+}
+
+function getEmployeeRemark(emp) {
+    const raw =
+        emp?.remark ??
+        emp?.REMARK ??
+        emp?.reasonNote ??
+        emp?.note ??
+        '';
+    return String(raw || '').trim();
+}
+
+function getRemarksStorageKey() {
+    const acct = getStoredAccountEmail() || 'default';
+    return `see_emp_remarks_v1_${acct}`;
+}
+
+function readLocalRemarksMap() {
+    try {
+        const raw = localStorage.getItem(getRemarksStorageKey());
+        const parsed = raw ? JSON.parse(raw) : {};
+        return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch (_) {
+        return {};
+    }
+}
+
+function saveLocalRemark(empId, remarkText) {
+    if (!empId) return;
+    try {
+        const map = readLocalRemarksMap();
+        const key = String(empId);
+        if (remarkText && String(remarkText).trim()) {
+            map[key] = String(remarkText).trim();
+        } else {
+            delete map[key];
+        }
+        localStorage.setItem(getRemarksStorageKey(), JSON.stringify(map));
+    } catch (_) {}
+}
+
+function getEffectiveEmployeeRemark(emp) {
+    const serverRemark = getEmployeeRemark(emp);
+    if (serverRemark) return serverRemark;
+    const localMap = readLocalRemarksMap();
+    return String(localMap[String(emp?.id || '')] || '').trim();
 }
 
 function getEmployeeEntryDateOnly(emp) {
@@ -871,44 +939,53 @@ async function apiFetch(url, options = {}) {
 }
 
 function getEmployeeEmail(emp) {
-    const raw = String(emp?.email || emp?.emailAddress || emp?.phone || emp?.contact || '').trim();
-    return isValidEmailAddress(raw) ? raw : '';
+    const raw = String(emp?.email || emp?.emailAddress || '').trim();
+    if (isValidEmailAddress(raw)) return raw;
+    const contactRaw = String(emp?.phone || emp?.contact || '').trim();
+    return isValidEmailAddress(contactRaw) ? contactRaw : '';
+}
+
+function getEmployeePhone(emp) {
+    const raw = String(emp?.phone || emp?.contact || '').trim();
+    return isValidPhoneNumber(raw) ? normalizePhoneNumber(raw) : '';
+}
+
+function getEmployeeContactDisplay(emp) {
+    return getEmployeePhone(emp) || getEmployeeEmail(emp) || '';
 }
 
 function buildEmployeeEmailPayload({
     empName,
     email,
+    phone = '',
     advanceAmt = 0,
     deductedAmt = 0,
     balanceAmt = null,
-    statusChoice = '',
-    isNotUpdated = false,
+    notDeductedRequested = false,
+    reasonNote = '',
     entryDate = ''
 }) {
     const cleanEmail = String(email || '').trim();
+    const cleanPhone = String(phone || '').trim();
     const safeName = String(empName || 'Employee').trim();
     const adv = parseNumericValue(advanceAmt);
     const ded = parseNumericValue(deductedAmt);
+    const cleanReason = String(reasonNote || '').trim();
     const formattedDate = formatReadableDateForEmail(entryDate);
     const monthYearLabel = formatMonthYearForEmail(entryDate);
 
-    const isCleared = statusChoice === 'Cleared' || (ded > 0 && balanceAmt !== null && Number(balanceAmt) <= 0);
-    const bal = isCleared
-        ? 0
-        : balanceAmt !== null && Number.isFinite(Number(balanceAmt))
+    const bal =
+        balanceAmt !== null && Number.isFinite(Number(balanceAmt))
             ? Math.max(0, Number(balanceAmt))
             : Math.max(0, adv - ded);
 
     let eventType = 'update';
     let message = '';
 
-    if (isNotUpdated || statusChoice === 'Not Updated') {
-        eventType = 'not_updated';
-        message = `${COMPANY_NAME}: Hello ${safeName}, for ${monthYearLabel} (on ${formattedDate}), your record is marked as Not Updated (not updated for this month). Current Balance: Rs.${bal.toFixed(2)}.`;
-    } else if (isCleared) {
-        eventType = 'cleared';
-        const dedPart = ded > 0 ? ` Deduction made: Rs.${ded.toFixed(2)}.` : '';
-        message = `${COMPANY_NAME}: Hello ${safeName}, for ${monthYearLabel} (on ${formattedDate}),${dedPart} Cleared. Balance is Rs.0.00.`;
+    if (notDeductedRequested) {
+        eventType = 'not_deducted_this_month';
+        const reasonPart = cleanReason ? ` (${cleanReason})` : '';
+        message = `${COMPANY_NAME}: Hello ${safeName}, for ${monthYearLabel} (on ${formattedDate}), as requested your amount is not deducted this month${reasonPart}. Current Balance: Rs.${bal.toFixed(2)}.`;
     } else {
         const parts = [];
         if (adv > 0) {
@@ -919,30 +996,29 @@ function buildEmployeeEmailPayload({
             parts.push(`Deduction made: Rs.${ded.toFixed(2)}`);
             eventType = eventType === 'advance' ? 'advance_and_deduction' : 'deduction';
         }
-        parts.push(`Remaining Balance: Rs.${bal.toFixed(2)}`);
-
-        if (statusChoice === 'Pending') {
-            parts.push('Status: Pending');
-            if (!ded && !adv) eventType = 'pending';
+        if (cleanReason) {
+            parts.push(`Remark: ${cleanReason}`);
         }
+        parts.push(`Remaining Balance: Rs.${bal.toFixed(2)}`);
 
         message = `${COMPANY_NAME}: Hello ${safeName}, for ${monthYearLabel} (on ${formattedDate}), ${parts.join(', ')}.`;
     }
 
     return {
-        channel: 'email',
+        channel: cleanPhone ? 'sms_and_email' : 'email',
         eventType,
         companyName: COMPANY_NAME,
-        to: cleanEmail,
+        to: cleanEmail || cleanPhone,
         email: cleanEmail,
+        phone: cleanPhone,
+        contact: cleanPhone || cleanEmail,
         employeeName: safeName,
         advanceAmount: adv,
         deductedAmount: ded,
         balanceAmount: bal,
-        statusChoice:
-            statusChoice ||
-            (eventType === 'cleared' ? 'Cleared' : eventType === 'not_updated' ? 'Not Updated' : 'Pending'),
-        isNotUpdated: eventType === 'not_updated',
+        notDeductedRequested: Boolean(notDeductedRequested),
+        reasonNote: cleanReason,
+        remark: cleanReason,
         entryDate: formatDateOnly(entryDate || getTodayISO()),
         monthYear: monthYearLabel,
         formattedDate,
@@ -951,8 +1027,11 @@ function buildEmployeeEmailPayload({
 }
 
 async function sendEmployeeEmailNotification(payload) {
-    if (!payload || !isValidEmailAddress(payload.email || payload.to)) {
-        return { success: false, skipped: true, message: 'Missing or invalid email address' };
+    const hasEmail = Boolean(payload && isValidEmailAddress(payload.email || payload.to));
+    const hasPhone = Boolean(payload && isValidPhoneNumber(payload.phone || payload.contact));
+
+    if (!hasEmail && !hasPhone) {
+        return { success: false, skipped: true, message: 'Missing or invalid contact' };
     }
 
     try {
@@ -963,7 +1042,7 @@ async function sendEmployeeEmailNotification(payload) {
         });
         return await res.json().catch(() => ({}));
     } catch (err) {
-        console.error('Error sending email notification:', err);
+        console.error('Error sending notification:', err);
         return { success: false, message: err.message };
     }
 }
@@ -1114,6 +1193,7 @@ function setRegisterStage(stageNum) {
         } else if (stageNum === 3) {
             document.getElementById('reg-new-password')?.focus();
         }
+        initAllPasswordToggles();
     }, 150);
 }
 
@@ -1184,6 +1264,7 @@ function showAuthView(viewName, animate = true) {
 
     applyAuthCardHeadings();
     alignForgotPasswordRight();
+    initAllPasswordToggles();
 
     if (!animate || !incomingCard || !outgoingCard || outgoingCard === incomingCard || isAuthTransitioning) {
         Object.values(cards).forEach((c) => {
@@ -1236,6 +1317,7 @@ function showPage(pageId, btnElement) {
         arrangeEmployeeDetailsFields();
         updateLiveEntryDateTimePreview();
     } else if (pageId === 'page-statement') {
+        syncLedgerRemarkHeader();
         renderEmployeeLedgerTable(rawEmployeesList);
     } else if (pageId === 'page-history') {
         filterAndRenderHistory();
@@ -1251,6 +1333,11 @@ function setEyeButtonState(toggleBtn, isVisible) {
     toggleBtn.classList.add('password-toggle-btn');
     toggleBtn.classList.remove('eye-left');
     toggleBtn.classList.toggle('is-open', isVisible);
+    toggleBtn.style.position = 'absolute';
+    toggleBtn.style.right = '12px';
+    toggleBtn.style.left = 'auto';
+    toggleBtn.style.top = '50%';
+    toggleBtn.style.transform = 'translateY(-50%)';
 }
 
 function ensureRightCornerWrapper(toggleBtn, inputEl) {
@@ -1260,7 +1347,9 @@ function ensureRightCornerWrapper(toggleBtn, inputEl) {
 
     parent.classList.add('password-wrapper');
     parent.classList.remove('eye-left-wrapper');
+    parent.style.position = 'relative';
     inputEl.classList.remove('has-left-eye');
+    inputEl.style.paddingRight = '42px';
 
     if (toggleBtn && toggleBtn.parentElement !== parent) {
         parent.appendChild(toggleBtn);
@@ -1327,26 +1416,201 @@ function initAllPasswordToggles() {
     });
 }
 
+function ensureEditReasonInput() {
+    let noteEl = document.getElementById('edit-reason-note');
+    const editForm = document.getElementById('edit-record-form');
+    if (!editForm) return null;
+
+    if (!noteEl) {
+        const wrapper = document.createElement('div');
+        wrapper.id = 'edit-reason-group';
+        wrapper.className = 'form-field form-group';
+        wrapper.style.marginTop = '12px';
+
+        const label = document.createElement('label');
+        label.setAttribute('for', 'edit-reason-note');
+        label.textContent = 'Remark';
+
+        noteEl = document.createElement('input');
+        noteEl.type = 'text';
+        noteEl.id = 'edit-reason-note';
+        noteEl.placeholder = 'Type remark or reason';
+
+        wrapper.appendChild(label);
+        wrapper.appendChild(noteEl);
+
+        const submitBtn =
+            editForm.querySelector('button[type="submit"]') ||
+            Array.from(editForm.querySelectorAll('button')).find((b) =>
+                /save|update|submit/i.test(String(b.textContent || ''))
+            );
+
+        if (submitBtn && submitBtn.parentElement) {
+            submitBtn.parentElement.insertBefore(wrapper, submitBtn);
+        } else {
+            editForm.appendChild(wrapper);
+        }
+    }
+
+    const wrap = noteEl.closest('.form-field, .form-group, .input-group') || noteEl.parentElement;
+    const labelEl = wrap?.querySelector('label');
+    if (labelEl) {
+        labelEl.textContent = 'Remark';
+        labelEl.style.fontWeight = '400';
+    }
+
+    noteEl.style.fontWeight = '400';
+    noteEl.style.fontStyle = 'normal';
+
+    return noteEl;
+}
+
+function activateNotDeductedRemarkTyping() {
+    const noteEl = ensureEditReasonInput();
+    if (!noteEl) return;
+
+    const typeSelect = document.getElementById('edit-entry-type-select');
+    if (typeSelect) {
+        typeSelect.value = '';
+        syncEditTypeFields();
+    }
+
+    const dedInput = document.getElementById('edit-deducted-amt');
+    if (dedInput) dedInput.value = '';
+
+    const currentVal = String(noteEl.value || '').trim();
+    if (!/^not\s*deducted\b/i.test(currentVal)) {
+        noteEl.value = currentVal ? `Not Deducted - ${currentVal}` : 'Not Deducted - ';
+    }
+
+    noteEl.style.fontWeight = '400';
+    noteEl.style.fontStyle = 'normal';
+    noteEl.focus();
+    const endPos = noteEl.value.length;
+    try {
+        noteEl.setSelectionRange(endPos, endPos);
+    } catch (_) {}
+}
+
+function bindNotDeductedTrigger() {
+    const modal = document.getElementById('edit-record-modal');
+    if (!modal || modal.dataset.notDeductedBound === 'true') return;
+    modal.dataset.notDeductedBound = 'true';
+
+    modal.addEventListener('click', (e) => {
+        const trigger = e.target.closest('button, [role="button"], .not-deducted-btn, [data-action="not-deducted"]');
+        if (!trigger) return;
+        const txt = String(trigger.textContent || '').trim().toLowerCase();
+        const attrVal = String(trigger.dataset.action || trigger.id || '').toLowerCase();
+        if (txt === 'not deducted' || txt.includes('not deducted') || attrVal.includes('not-deducted')) {
+            e.preventDefault();
+            activateNotDeductedRemarkTyping();
+        }
+    });
+
+    modal.addEventListener('change', (e) => {
+        const sel = e.target.closest('select');
+        if (!sel) return;
+        const val = String(sel.value || '').trim().toUpperCase();
+        if (val === 'NOT_DEDUCTED' || val === 'NOT DEDUCTED') {
+            activateNotDeductedRemarkTyping();
+        }
+    });
+}
+
+function arrangeEditModalLayout() {
+    const editForm = document.getElementById('edit-record-form');
+    if (!editForm) return;
+
+    bindNotDeductedTrigger();
+    const reasonInput = ensureEditReasonInput();
+
+    const nameEl = document.getElementById('edit-emp-name');
+    const phoneEl = document.getElementById('edit-emp-phone');
+    const typeEl = document.getElementById('edit-entry-type-select');
+    const advEl = document.getElementById('edit-advance-amt');
+    const dedEl = document.getElementById('edit-deducted-amt');
+    const dateEl = document.getElementById('edit-entry-date');
+    const legacyStatusEl = document.getElementById('edit-status-select');
+
+    const getWrapper = (el) => {
+        if (!el) return null;
+        return el.closest('.form-field, .form-group, .input-group') || el.parentElement;
+    };
+
+    if (legacyStatusEl) {
+        const legacyWrap = getWrapper(legacyStatusEl);
+        if (legacyWrap && legacyWrap !== editForm) {
+            legacyWrap.classList.add('hidden');
+            legacyWrap.style.display = 'none';
+        }
+    }
+
+    const orderedWrappers = [
+        getWrapper(nameEl),
+        getWrapper(phoneEl),
+        getWrapper(typeEl),
+        getWrapper(advEl),
+        getWrapper(dedEl),
+        getWrapper(dateEl),
+        getWrapper(reasonInput)
+    ].filter((el, idx, arr) => el && el !== editForm && arr.indexOf(el) === idx);
+
+    const container =
+        editForm.querySelector('.edit-grid, .modal-body') || editForm;
+
+    orderedWrappers.forEach((wrap) => {
+        container.appendChild(wrap);
+    });
+
+    const submitBtn =
+        editForm.querySelector('button[type="submit"]') ||
+        Array.from(editForm.querySelectorAll('button')).find((b) =>
+            /save|update|submit/i.test(String(b.textContent || ''))
+        );
+    if (submitBtn && submitBtn.parentElement === container) {
+        container.appendChild(submitBtn);
+    }
+}
+
 function syncEditTypeFields() {
     const typeSelect = document.getElementById('edit-entry-type-select');
-    const advGroup = document.getElementById('edit-advance-group');
-    const dedGroup = document.getElementById('edit-deducted-group');
+    const advGroup = document.getElementById('edit-advance-group') || document.getElementById('edit-advance-amt')?.closest('.form-field, .form-group, .input-group');
+    const dedGroup = document.getElementById('edit-deducted-group') || document.getElementById('edit-deducted-amt')?.closest('.form-field, .form-group, .input-group');
     const advInput = document.getElementById('edit-advance-amt');
     const dedInput = document.getElementById('edit-deducted-amt');
 
-    const selectedType = typeSelect?.value || '';
+    const selectedType = String(typeSelect?.value || '').trim().toUpperCase();
 
     if (selectedType === 'ADVANCE') {
-        advGroup?.classList.remove('hidden');
-        dedGroup?.classList.add('hidden');
+        if (advGroup) {
+            advGroup.classList.remove('hidden');
+            advGroup.style.display = '';
+        }
+        if (dedGroup) {
+            dedGroup.classList.add('hidden');
+            dedGroup.style.display = 'none';
+        }
         if (dedInput) dedInput.value = '';
     } else if (selectedType === 'DEDUCTION') {
-        dedGroup?.classList.remove('hidden');
-        advGroup?.classList.add('hidden');
+        if (dedGroup) {
+            dedGroup.classList.remove('hidden');
+            dedGroup.style.display = '';
+        }
+        if (advGroup) {
+            advGroup.classList.add('hidden');
+            advGroup.style.display = 'none';
+        }
         if (advInput) advInput.value = '';
     } else {
-        advGroup?.classList.add('hidden');
-        dedGroup?.classList.add('hidden');
+        if (advGroup) {
+            advGroup.classList.add('hidden');
+            advGroup.style.display = 'none';
+        }
+        if (dedGroup) {
+            dedGroup.classList.add('hidden');
+            dedGroup.style.display = 'none';
+        }
         if (advInput) advInput.value = '';
         if (dedInput) dedInput.value = '';
     }
@@ -1404,6 +1668,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
     applyAuthCardHeadings();
     arrangeEmployeeDetailsFields();
+    arrangeEditModalLayout();
+    syncEditTypeFields();
+    syncLedgerRemarkHeader();
     syncDropdownOptionsVisibility();
 
     if (entryDateInput && !entryDateInput.value) {
@@ -1473,6 +1740,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
         applyLanguage(getCurrentLang());
         arrangeEmployeeDetailsFields();
+        arrangeEditModalLayout();
+        syncLedgerRemarkHeader();
 
         if (entryDateInput && !entryDateInput.value) {
             entryDateInput.value = getTodayISO();
@@ -1483,18 +1752,19 @@ document.addEventListener('DOMContentLoaded', () => {
         fetchEmployeesAndHistory();
     }
 
+    // CREATE ACCOUNT: STEP 1 (USERNAME + EMAIL OR PHONE -> SEND OTP) -> STEP 2 (OTP) -> STEP 3 (NEW & RE-ENTER PASSWORD)
     const regConfirmBtn = document.getElementById('reg-confirm-contact-btn');
     const regStage1Err = document.getElementById('reg-stage1-error');
 
     async function sendRegistrationOtp(username, contactInfo) {
-        const res = await apiFetch('/api/otp/send', {
+        const res = await fetch('/api/otp/send', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
                 username,
                 contact: contactInfo.canonical,
-                email: contactInfo.email,
-                phone: contactInfo.phone,
+                email: contactInfo.email || undefined,
+                phone: contactInfo.phone || undefined,
                 purpose: 'register'
             })
         });
@@ -1534,11 +1804,12 @@ document.addEventListener('DOMContentLoaded', () => {
             pendingRegUsername = username;
             pendingRegContact = contactInfo.canonical;
             localStorage.setItem('seeUsername', username);
+
             setRegisterStage(2);
 
             const banner = document.getElementById('reg-otp-dispatch-banner');
             if (banner) {
-                banner.textContent = data.message || `Verification code sent to ${contactInfo.canonical}`;
+                banner.textContent = data.message || `OTP sent to ${contactInfo.canonical}. Enter OTP below.`;
                 banner.classList.remove('hidden');
             }
 
@@ -1574,13 +1845,13 @@ document.addEventListener('DOMContentLoaded', () => {
         const contactInfo = parseContactInput(pendingRegContact);
 
         try {
-            const res = await apiFetch('/api/otp/verify', {
+            const res = await fetch('/api/otp/verify', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     contact: contactInfo.canonical,
-                    email: contactInfo.email,
-                    phone: contactInfo.phone,
+                    email: contactInfo.email || undefined,
+                    phone: contactInfo.phone || undefined,
                     otp: code,
                     purpose: 'register'
                 })
@@ -1598,7 +1869,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 regOtpInterval = null;
             }
 
-            regStage2Status.textContent = 'Verified! Moving to password setup...';
+            regStage2Status.textContent = 'OTP Verified! Enter New Password and Re-Enter Password.';
             regStage2Status.style.display = 'block';
 
             setTimeout(() => setRegisterStage(3), 250);
@@ -1623,10 +1894,11 @@ document.addEventListener('DOMContentLoaded', () => {
         e.preventDefault();
         if (regResendLink.classList.contains('disabled-link') || !pendingRegContact) return;
 
-        const contactInfo = parseContactInput(pendingRegContact);
         regStage2Err.style.display = 'none';
         regStage2Status.style.display = 'none';
         regOtpInput.value = '';
+
+        const contactInfo = parseContactInput(pendingRegContact);
 
         try {
             const data = await sendRegistrationOtp(pendingRegUsername, contactInfo);
@@ -1638,7 +1910,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
             const banner = document.getElementById('reg-otp-dispatch-banner');
             if (banner) {
-                banner.textContent = data.message || `New code sent to ${contactInfo.canonical}`;
+                banner.textContent = data.message || `New OTP sent to ${contactInfo.canonical}`;
                 banner.classList.remove('hidden');
             }
 
@@ -1682,14 +1954,14 @@ document.addEventListener('DOMContentLoaded', () => {
         const contactInfo = parseContactInput(pendingRegContact);
 
         try {
-            const res = await apiFetch('/api/register', {
+            const res = await fetch('/api/register', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     username: pendingRegUsername,
                     contact: contactInfo.canonical,
-                    email: contactInfo.email,
-                    phone: contactInfo.phone,
+                    email: contactInfo.email || undefined,
+                    phone: contactInfo.phone || undefined,
                     password: newPass
                 })
             });
@@ -1718,6 +1990,7 @@ document.addEventListener('DOMContentLoaded', () => {
         showAuthView('login', true);
     });
 
+    // FORGOT PASSWORD: EMAIL OR PHONE -> SEND OTP -> OTP VERIFY -> NEW & RE-ENTER PASSWORD
     const forgotSendOtpBtn = document.getElementById('forgot-send-otp-btn');
     const forgotOtpInput = document.getElementById('forgot-otp-input');
     const forgotChangeContactBtn = document.getElementById('forgot-change-contact-btn');
@@ -1747,13 +2020,13 @@ document.addEventListener('DOMContentLoaded', () => {
         forgotSendOtpBtn.textContent = 'Sending...';
 
         try {
-            const res = await apiFetch('/api/otp/send', {
+            const res = await fetch('/api/otp/send', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     contact: contactInfo.canonical,
-                    email: contactInfo.email,
-                    phone: contactInfo.phone,
+                    email: contactInfo.email || undefined,
+                    phone: contactInfo.phone || undefined,
                     purpose: 'reset'
                 })
             });
@@ -1771,7 +2044,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 banner.classList.remove('hidden');
             }
 
-            forgotSec1Success.textContent = 'Code sent. Enter it below (valid for 1 minute).';
+            forgotSec1Success.textContent = 'Code sent. Enter OTP below (valid for 1 minute).';
             forgotSec1Success.style.display = 'block';
 
             if (forgotOtpInput) {
@@ -1813,13 +2086,13 @@ document.addEventListener('DOMContentLoaded', () => {
         forgotSec1Success.style.display = 'block';
 
         try {
-            const verifyRes = await apiFetch('/api/otp/verify', {
+            const verifyRes = await fetch('/api/otp/verify', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     contact: contactInfo.canonical,
-                    email: contactInfo.email,
-                    phone: contactInfo.phone,
+                    email: contactInfo.email || undefined,
+                    phone: contactInfo.phone || undefined,
                     otp: code,
                     purpose: 'reset'
                 })
@@ -1846,6 +2119,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 document.getElementById('forgot-section-1')?.classList.add('hidden');
                 document.getElementById('forgot-password-form')?.classList.remove('hidden');
                 document.getElementById('forgot-new-password')?.focus();
+                initAllPasswordToggles();
             }, 200);
         } catch (err) {
             console.error(err);
@@ -1902,13 +2176,13 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         try {
-            const resetRes = await apiFetch('/api/password/reset', {
+            const resetRes = await fetch('/api/password/reset', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     contact: contactInfo.canonical,
-                    email: contactInfo.email,
-                    phone: contactInfo.phone,
+                    email: contactInfo.email || undefined,
+                    phone: contactInfo.phone || undefined,
                     newPassword
                 })
             });
@@ -1934,6 +2208,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     });
 
+    // LOGIN (EMAIL OR PHONE NUMBER)
     loginForm?.addEventListener('submit', async (e) => {
         e.preventDefault();
         const rawContact = String(document.getElementById('login-contact')?.value || '').trim();
@@ -1960,8 +2235,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     contact: contactInfo.canonical,
-                    email: contactInfo.email,
-                    phone: contactInfo.phone,
+                    email: contactInfo.email || undefined,
+                    phone: contactInfo.phone || undefined,
                     password
                 })
             });
@@ -1988,6 +2263,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     });
 
+    // SECTION 1: EMPLOYEE DETAILS SUBMIT -> SAVE + SEND MESSAGE + TOAST
     advanceForm?.addEventListener('submit', async (e) => {
         e.preventDefault();
 
@@ -1995,8 +2271,10 @@ document.addEventListener('DOMContentLoaded', () => {
         const entryDate = `${entryDateOnly} ${getCurrentTimeHHMMSS()}`;
         const employeeId = document.getElementById('empId').value.trim();
         const empName = document.getElementById('empName').value.trim();
-        const rawEmail = document.getElementById('empPhone')?.value.trim() || '';
-        const email = isValidEmailAddress(rawEmail) ? rawEmail : '';
+        const rawContactOrEmail = document.getElementById('empPhone')?.value.trim() || '';
+        const contactInfo = parseContactInput(rawContactOrEmail);
+        const email = contactInfo.email || '';
+        const phone = contactInfo.phone || '';
         const advanceAmount = parseNumericValue(document.getElementById('advanceAmount').value);
         const deductedAmount = parseNumericValue(document.getElementById('deductedAmount').value);
 
@@ -2004,8 +2282,8 @@ document.addEventListener('DOMContentLoaded', () => {
             alert('Please enter Employee ID and Employee Name.');
             return;
         }
-        if (rawEmail && !email) {
-            alert('Please enter a valid Email Address.');
+        if (rawContactOrEmail && !contactInfo.valid) {
+            alert('Please enter a valid Email Address or Phone Number.');
             return;
         }
         if (advanceAmount === 0 && deductedAmount === 0) {
@@ -2044,6 +2322,8 @@ document.addEventListener('DOMContentLoaded', () => {
                     employeeId,
                     empName,
                     email,
+                    phone,
+                    contact: contactInfo.canonical,
                     advanceAmount,
                     deductedAmount,
                     entryDate
@@ -2069,18 +2349,17 @@ document.addEventListener('DOMContentLoaded', () => {
 
             await fetchEmployeesAndHistory();
 
-            if (email) {
-                const emailPayload = buildEmployeeEmailPayload({
+            if (email || phone) {
+                const payload = buildEmployeeEmailPayload({
                     empName,
                     email,
+                    phone,
                     advanceAmt: advanceAmount,
                     deductedAmt: deductedAmount,
-                    statusChoice: '',
-                    isNotUpdated: false,
                     entryDate: entryDateOnly
                 });
-                const notifyRes = await sendEmployeeEmailNotification(emailPayload);
-                showMessageSentToast(notifyRes?.message || t('messageSent'), false);
+                const notifyRes = await sendEmployeeEmailNotification(payload);
+                showMessageSentToast(notifyRes?.message || t('messageSent'), !notifyRes?.success);
             } else {
                 showMessageSentToast(t('messageSent'), false);
             }
@@ -2091,6 +2370,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     });
 
+    // SECTION 2: ADVANCE & DEDUCTION EDIT SAVE -> REMARK + HISTORY + MESSAGE + TOAST
     editForm?.addEventListener('submit', async (e) => {
         e.preventDefault();
 
@@ -2099,9 +2379,14 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!emp) return;
 
         const updatedName = document.getElementById('edit-emp-name').value.trim() || emp.name;
-        const rawUpdatedEmail = document.getElementById('edit-emp-phone').value.trim();
-        const updatedEmail = isValidEmailAddress(rawUpdatedEmail) ? rawUpdatedEmail : '';
-        const selectedType = document.getElementById('edit-entry-type-select')?.value || '';
+        const rawUpdatedContact = document.getElementById('edit-emp-phone').value.trim();
+        const contactInfo = parseContactInput(rawUpdatedContact);
+        const updatedEmail = contactInfo.email || getEmployeeEmail(emp) || '';
+        const updatedPhone = contactInfo.phone || getEmployeePhone(emp) || '';
+
+        const selectedType = String(document.getElementById('edit-entry-type-select')?.value || '')
+            .trim()
+            .toUpperCase();
         const rawAdv = parseNumericValue(document.getElementById('edit-advance-amt')?.value);
         const rawDed = parseNumericValue(document.getElementById('edit-deducted-amt')?.value);
 
@@ -2110,10 +2395,10 @@ document.addEventListener('DOMContentLoaded', () => {
 
         const selectedDateOnly = formatDateOnly(document.getElementById('edit-entry-date')?.value || getTodayISO());
         const editDateTime = `${selectedDateOnly} ${getCurrentTimeHHMMSS()}`;
-        const statusChoice = document.getElementById('edit-status-select').value;
+        const reasonNote = String(document.getElementById('edit-reason-note')?.value || '').trim();
 
-        if (rawUpdatedEmail && !updatedEmail) {
-            alert('Please enter a valid Email Address.');
+        if (rawUpdatedContact && !contactInfo.valid) {
+            alert('Please enter a valid Email Address or Phone Number.');
             return;
         }
         if (addAdvance > ADVANCE_LIMIT) {
@@ -2121,17 +2406,17 @@ document.addEventListener('DOMContentLoaded', () => {
             return;
         }
 
-        const isNotUpdated =
-            statusChoice === 'Not Updated' ||
-            (addAdvance === 0 && addDeducted === 0 && !statusChoice);
+        const hasAmountChange = addAdvance > 0 || addDeducted > 0;
+        const isNotDeductedRequest = !hasAmountChange && reasonNote.length > 0;
+
+        if (reasonNote) {
+            saveLocalRemark(emp.id, reasonNote);
+        }
 
         const currentBal = parseNumericValue(emp.balance);
-        const projectedBal =
-            statusChoice === 'Cleared'
-                ? 0
-                : Math.max(0, currentBal + addAdvance - addDeducted);
+        const projectedBal = Math.max(0, currentBal + addAdvance - addDeducted);
 
-        if (!isNotUpdated && addAdvance > 0) {
+        if (addAdvance > 0) {
             appendTransactionHistoryRecord({
                 employeeId: emp.id,
                 employeeName: updatedName,
@@ -2140,7 +2425,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 createdAt: editDateTime
             });
         }
-        if (!isNotUpdated && addDeducted > 0) {
+        if (addDeducted > 0) {
             appendTransactionHistoryRecord({
                 employeeId: emp.id,
                 employeeName: updatedName,
@@ -2151,20 +2436,28 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         try {
-            if (updatedName !== emp.name || updatedEmail !== getEmployeeEmail(emp) || statusChoice || editDateTime) {
+            if (
+                updatedName !== emp.name ||
+                rawUpdatedContact !== getEmployeeContactDisplay(emp) ||
+                reasonNote ||
+                editDateTime
+            ) {
                 await apiFetch(`/api/advances/${encodeURIComponent(id)}/update-name`, {
                     method: 'PUT',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
                         name: updatedName,
                         email: updatedEmail,
-                        statusOption: statusChoice || undefined,
+                        phone: updatedPhone,
+                        contact: contactInfo.canonical || updatedPhone || updatedEmail,
+                        remark: reasonNote || getEffectiveEmployeeRemark(emp),
+                        reasonNote: reasonNote || undefined,
                         entryDate: editDateTime
                     })
                 });
             }
 
-            if (!isNotUpdated && (addAdvance > 0 || addDeducted > 0)) {
+            if (hasAmountChange) {
                 const res = await apiFetch('/api/advances/add', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
@@ -2172,9 +2465,12 @@ document.addEventListener('DOMContentLoaded', () => {
                         employeeId: emp.id,
                         empName: updatedName,
                         email: updatedEmail,
+                        phone: updatedPhone,
+                        contact: contactInfo.canonical || updatedPhone || updatedEmail,
                         advanceAmount: addAdvance,
                         deductedAmount: addDeducted,
-                        statusOption: statusChoice || undefined,
+                        remark: reasonNote || getEffectiveEmployeeRemark(emp),
+                        reasonNote: reasonNote || undefined,
                         entryDate: editDateTime
                     })
                 });
@@ -2187,20 +2483,21 @@ document.addEventListener('DOMContentLoaded', () => {
             closeEditRecordModal();
             await fetchEmployeesAndHistory();
 
-            if (updatedEmail) {
-                const emailPayload = buildEmployeeEmailPayload({
+            if ((hasAmountChange || isNotDeductedRequest) && (updatedEmail || updatedPhone)) {
+                const payload = buildEmployeeEmailPayload({
                     empName: updatedName,
                     email: updatedEmail,
-                    advanceAmt: isNotUpdated ? 0 : addAdvance,
-                    deductedAmt: isNotUpdated ? 0 : addDeducted,
+                    phone: updatedPhone,
+                    advanceAmt: addAdvance,
+                    deductedAmt: addDeducted,
                     balanceAmt: projectedBal,
-                    statusChoice,
-                    isNotUpdated,
+                    notDeductedRequested: isNotDeductedRequest,
+                    reasonNote,
                     entryDate: selectedDateOnly
                 });
-                const notifyRes = await sendEmployeeEmailNotification(emailPayload);
-                showMessageSentToast(notifyRes?.message || t('messageSent'), false);
-            } else {
+                const notifyRes = await sendEmployeeEmailNotification(payload);
+                showMessageSentToast(notifyRes?.message || t('messageSent'), !notifyRes?.success);
+            } else if (hasAmountChange || isNotDeductedRequest) {
                 showMessageSentToast(t('messageSent'), false);
             }
         } catch (err) {
@@ -2228,17 +2525,25 @@ function openEditEmployeeModal(id) {
     const emp = rawEmployeesList.find((item) => String(item.id) === String(id));
     if (!emp) return;
 
+    arrangeEditModalLayout();
+
     document.getElementById('edit-emp-id').value = String(emp.id);
     document.getElementById('edit-emp-name').value = String(emp.name || '');
-    document.getElementById('edit-emp-phone').value = getEmployeeEmail(emp);
+    document.getElementById('edit-emp-phone').value = getEmployeeContactDisplay(emp);
 
     const typeSelect = document.getElementById('edit-entry-type-select');
     if (typeSelect) typeSelect.value = '';
 
     document.getElementById('edit-advance-amt').value = '';
     document.getElementById('edit-deducted-amt').value = '';
-    document.getElementById('edit-status-select').value = '';
     document.getElementById('edit-entry-date').value = getEmployeeEntryDateOnly(emp) || getTodayISO();
+
+    const reasonInput = document.getElementById('edit-reason-note');
+    if (reasonInput) {
+        reasonInput.value = getEffectiveEmployeeRemark(emp);
+        reasonInput.style.fontWeight = '400';
+        reasonInput.style.fontStyle = 'normal';
+    }
 
     syncEditTypeFields();
     document.getElementById('edit-record-modal')?.classList.remove('hidden');
@@ -2268,10 +2573,21 @@ async function fetchEmployeesAndHistory() {
         const employees = await empRes.json().catch(() => []);
         const history = await histRes.json().catch(() => []);
 
-        rawEmployeesList = sortAlphabeticallyByName(Array.isArray(employees) ? employees : [], 'name');
+        const localRemarks = readLocalRemarksMap();
+        rawEmployeesList = sortAlphabeticallyByName(
+            Array.isArray(employees)
+                ? employees.map((item) => ({
+                      ...item,
+                      remark: getEmployeeRemark(item) || localRemarks[String(item.id || '')] || ''
+                  }))
+                : [],
+            'name'
+        );
+
         const mergedHistory = mergeHistoryWithLocal(Array.isArray(history) ? history : []);
         rawReportHistory = sortAlphabeticallyByName(mergedHistory, 'employeeName');
 
+        syncLedgerRemarkHeader();
         populateEmployeeDropdown(rawEmployeesList);
         renderEmployeeLedgerTable(rawEmployeesList);
         filterAndRenderHistory();
@@ -2305,6 +2621,7 @@ function renderEmployeeLedgerTable(employees) {
     const tbody = document.getElementById('records-body');
     if (!tbody) return;
 
+    syncLedgerRemarkHeader();
     tbody.innerHTML = '';
     updateStoredEmployeesCount(employees);
 
@@ -2316,7 +2633,7 @@ function renderEmployeeLedgerTable(employees) {
     if (!sortedEmployees.length) {
         tbody.innerHTML = `
             <tr>
-                <td colspan="9" style="text-align:center; padding:18px;">${escapeHtml(t('noRecords'))}</td>
+                <td colspan="10" style="text-align:center; padding:18px;">${escapeHtml(t('noRecords'))}</td>
             </tr>
         `;
         return;
@@ -2325,7 +2642,7 @@ function renderEmployeeLedgerTable(employees) {
     sortedEmployees.forEach((emp, index) => {
         const sNo = index + 1;
         const empName = String(emp.name || '').trim();
-        const maskedEmail = maskEmailAddress(getEmployeeEmail(emp));
+        const contactDisplay = getEmployeePhone(emp) || maskEmailAddress(getEmployeeEmail(emp)) || '-';
         const totalAdv = parseNumericValue(emp.totalAdvance);
         const totalDed = parseNumericValue(emp.totalDeducted);
         const balance = Math.max(0, totalAdv - totalDed);
@@ -2333,17 +2650,19 @@ function renderEmployeeLedgerTable(employees) {
         const statusLabel = isCleared ? t('statusCleared') : t('statusPending');
         const badgeClass = isCleared ? 'status-badge status-cleared' : 'status-badge status-pending';
         const lastUpdatedDateTime = formatDateTimeDisplay(emp.lastUpdated);
+        const remarkText = getEffectiveEmployeeRemark(emp) || '-';
 
         const tr = document.createElement('tr');
         tr.innerHTML = `
             <td class="col-align-center col-mono">${sNo}</td>
             <td class="col-align-left col-name">${escapeHtml(empName)}</td>
-            <td class="col-align-left col-mono">${escapeHtml(maskedEmail)}</td>
+            <td class="col-align-left col-mono">${escapeHtml(contactDisplay)}</td>
             <td class="col-align-right col-num">₹${totalAdv.toFixed(2)}</td>
             <td class="col-align-right col-num">₹${totalDed.toFixed(2)}</td>
             <td class="col-align-right col-num col-balance"><strong>₹${balance.toFixed(2)}</strong></td>
             <td class="col-align-center"><span class="${badgeClass}">${escapeHtml(statusLabel)}</span></td>
             <td class="col-align-center col-date">${escapeHtml(lastUpdatedDateTime)}</td>
+            <td class="col-align-left col-remark">${escapeHtml(remarkText)}</td>
             <td class="no-print col-align-center action-cell">
                 <button type="button" class="btn-print btn-row-action" onclick="printSingleEmployee('${escapeHtml(emp.id)}')">${escapeHtml(t('printSingleBtn'))}</button>
                 <button type="button" class="btn-print btn-row-action" onclick="openEditEmployeeModal('${escapeHtml(emp.id)}')">${escapeHtml(t('editBtn'))}</button>
@@ -2355,7 +2674,7 @@ function renderEmployeeLedgerTable(employees) {
 }
 
 async function deleteEmployeeRecord(id) {
-    if (!confirm('Are you sure to delete this employee data?')) return;
+    if (!confirm('Are you sure to delete this employee data? Transaction history will remain saved.')) return;
 
     try {
         const res = await apiFetch(`/api/advances/${encodeURIComponent(id)}`, { method: 'DELETE' });
@@ -2372,7 +2691,7 @@ async function deleteEmployeeRecord(id) {
 }
 
 async function deleteAllEmployeeRecords() {
-    if (!confirm('Are you sure to delete all employee records?')) return;
+    if (!confirm('Are you sure to delete all employee records? Transaction history will remain saved.')) return;
 
     try {
         const res = await apiFetch('/api/advances/all', { method: 'DELETE' });
@@ -2480,7 +2799,17 @@ async function deleteAllTransactionHistory() {
     } catch (_) {}
 }
 
-function parseCsvLine(line) {
+function detectCsvDelimiter(sampleLines) {
+    const joined = sampleLines.join('\n');
+    const commaCount = (joined.match(/,/g) || []).length;
+    const semiCount = (joined.match(/;/g) || []).length;
+    const tabCount = (joined.match(/\t/g) || []).length;
+    if (tabCount > commaCount && tabCount > semiCount) return '\t';
+    if (semiCount > commaCount) return ';';
+    return ',';
+}
+
+function parseCsvLine(line, delimiter = ',') {
     const result = [];
     let current = '';
     let inQuotes = false;
@@ -2494,7 +2823,7 @@ function parseCsvLine(line) {
             } else {
                 inQuotes = !inQuotes;
             }
-        } else if (ch === ',' && !inQuotes) {
+        } else if (ch === delimiter && !inQuotes) {
             result.push(current.trim());
             current = '';
         } else {
@@ -2506,32 +2835,36 @@ function parseCsvLine(line) {
 }
 
 function exportToCSV() {
-    const headers = ['Employee ID', 'Name', 'Email Address', 'Total Advance', 'Total Deducted', 'Balance', 'Date'];
+    const exportDate = getTodayISO();
+    const headers = ['Employee ID', 'Name', 'Phone / Email', 'Total Advance', 'Total Deducted', 'Balance', 'Date', 'Remark'];
     const lines = [headers.join(',')];
 
-    rawEmployeesList.forEach((emp) => {
+    rawEmployeesList.forEach((emp, idx) => {
         const totalAdv = parseNumericValue(emp.totalAdvance);
         const totalDed = parseNumericValue(emp.totalDeducted);
         const balance = Math.max(0, totalAdv - totalDed);
-        const dateOnly = resolveExportDateOnly(emp);
+        const dateOnly = resolveExportDateOnly(emp) || exportDate;
+        const contactStr = getEmployeePhone(emp) || getEmployeeEmail(emp) || '-';
+        const remarkStr = getEffectiveEmployeeRemark(emp) || '-';
 
         const row = [
-            `"${String(emp.id || '').replace(/"/g, '""')}"`,
+            `"${String(emp.id || `EMP-${idx + 1}`).replace(/"/g, '""')}"`,
             `"${String(emp.name || '').replace(/"/g, '""')}"`,
-            `"${String(getEmployeeEmail(emp) || '-').replace(/"/g, '""')}"`,
+            `"${String(contactStr).replace(/"/g, '""')}"`,
             totalAdv.toFixed(2),
             totalDed.toFixed(2),
             balance.toFixed(2),
-            `"${dateOnly}"`
+            `"${dateOnly}"`,
+            `"${String(remarkStr).replace(/"/g, '""')}"`
         ];
         lines.push(row.join(','));
     });
 
-    const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const blob = new Blob(['\uFEFF' + lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `advance_ledger_${getTodayISO()}.csv`;
+    a.download = `advance_ledger_${exportDate}.csv`;
     a.click();
     URL.revokeObjectURL(url);
 }
@@ -2541,42 +2874,67 @@ async function importFromCSV(event) {
     if (!file) return;
 
     try {
-        const text = await file.text();
-        const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-        if (lines.length < 2) {
-            alert('CSV file has no data rows.');
+        const rawText = await file.text();
+        const cleanedText = rawText.replace(/^\uFEFF/, '');
+        const lines = cleanedText
+            .split(/\r?\n/)
+            .map((l) => l.trim())
+            .filter(Boolean);
+
+        if (!lines.length) {
+            alert('Selected file has no data rows.');
             return;
         }
 
-        const rows = lines
-            .slice(1)
-            .map((line) => {
-                const cols = parseCsvLine(line);
-                const rawEmail = cols[2] || '';
+        const delimiter = detectCsvDelimiter(lines.slice(0, 5));
+        const firstCols = parseCsvLine(lines[0], delimiter).map((c) => c.toLowerCase());
+        const looksLikeHeader = firstCols.some((c) =>
+            /employee\s*id|emp\s*id|^id$|^name$|employee\s*name|advance|deducted|balance|^date$/i.test(c)
+        );
+        const dataLines = looksLikeHeader && lines.length > 1 ? lines.slice(1) : lines;
+
+        const rows = dataLines
+            .map((line, index) => {
+                const cols = parseCsvLine(line, delimiter);
+                const empId = String(cols[0] || '').trim() || `EMP${index + 1}`;
+                const empName = String(cols[1] || '').trim();
+                const rawContact = String(cols[2] || '').trim();
+                const parsedContact = parseContactInput(rawContact);
                 const rawDateCol = String(cols[6] ?? '').trim();
+                const remarkCol = String(cols[7] ?? '').trim();
+
                 const hasValidDate = rawDateCol && rawDateCol !== '0' && !rawDateCol.includes('#');
                 const datePart = hasValidDate ? formatDateOnly(rawDateCol) : getTodayISO();
-                const dtDisplay = hasValidDate && rawDateCol.includes(':')
-                    ? formatDateTimeDisplay(rawDateCol)
-                    : `${datePart} ${getCurrentTimeHHMMSS()}`;
+                const dtDisplay =
+                    hasValidDate && rawDateCol.includes(':')
+                        ? formatDateTimeDisplay(rawDateCol)
+                        : `${datePart} ${getCurrentTimeHHMMSS()}`;
+
+                const advVal = parseNumericValue(cols[3]);
+                const dedVal = parseNumericValue(cols[4]);
 
                 return {
-                    id: cols[0] || '',
-                    name: cols[1] || '',
-                    email: isValidEmailAddress(rawEmail) ? rawEmail : '',
-                    totalAdvance: parseNumericValue(cols[3]),
-                    totalDeducted: parseNumericValue(cols[4]),
-                    lastUpdated: dtDisplay
+                    id: empId,
+                    name: empName,
+                    email: parsedContact.email || '',
+                    phone: parsedContact.phone || '',
+                    totalAdvance: advVal,
+                    totalDeducted: dedVal,
+                    lastUpdated: dtDisplay,
+                    remark: remarkCol
                 };
             })
-            .filter((r) => r.id && r.name);
+            .filter((r) => r.name);
 
         if (!rows.length) {
-            alert('No valid employee rows found in CSV.');
+            alert('No valid employee rows found in the imported file.');
             return;
         }
 
         rows.forEach((r) => {
+            if (r.remark) {
+                saveLocalRemark(r.id, r.remark);
+            }
             if (r.totalAdvance > 0) {
                 appendTransactionHistoryRecord({
                     employeeId: r.id,
@@ -2611,7 +2969,7 @@ async function importFromCSV(event) {
         await fetchEmployeesAndHistory();
     } catch (err) {
         console.error('CSV import error:', err);
-        alert('Error reading CSV file.');
+        alert('Error reading imported file.');
     } finally {
         event.target.value = '';
     }
@@ -2651,15 +3009,22 @@ function getPrintBaseStyles() {
             letter-spacing: 0.6px;
         }
         .print-sub-heading {
-            margin: 5px 0 0 0;
-            font-size: 13px;
-            font-weight: 600;
+            margin: 6px 0 0 0;
+            font-size: 14px;
+            font-weight: 700;
             text-align: center;
-            color: #475569;
+            color: #334155;
             letter-spacing: 0.3px;
         }
         .print-left-label {
-            margin: 0 0 10px 0;
+            margin: 14px 0 10px 0;
+            font-size: 15px;
+            font-weight: 700;
+            text-align: left;
+            color: #0f172a;
+        }
+        .print-section-heading {
+            margin: 22px 0 10px 0;
             font-size: 14px;
             font-weight: 700;
             text-align: left;
@@ -2686,10 +3051,23 @@ function getPrintBaseStyles() {
     `;
 }
 
+function getEmployeeSpecificHistoryRows(emp) {
+    const empIdStr = String(emp?.id ?? '').trim().toLowerCase();
+    const empNameStr = String(emp?.name ?? '').trim().toLowerCase();
+
+    return mergeHistoryWithLocal(rawReportHistory).filter((row) => {
+        const rowId = String(row.employeeId ?? '').trim().toLowerCase();
+        const rowName = String(row.employeeName ?? '').trim().toLowerCase();
+        return (empIdStr && rowId === empIdStr) || (empNameStr && rowName === empNameStr);
+    });
+}
+
 function buildPrintableLedgerTableHTML(list, options = {}) {
     const includeNameColumn = options.includeNameColumn !== false;
+    const includeIdColumn = options.includeIdColumn === true;
     const labelAboveTable = String(options.labelAboveTable || '').trim();
     const subHeading = String(options.subHeading || 'Advance Ledger Statement').trim();
+    const extraBottomHtml = String(options.extraBottomHtml || '');
 
     const rowsHtml = sortAlphabeticallyByName(list, 'name')
         .map((emp, idx) => {
@@ -2698,17 +3076,21 @@ function buildPrintableLedgerTableHTML(list, options = {}) {
             const balance = Math.max(0, totalAdv - totalDed);
             const statusText = balance <= 0 ? 'Cleared' : 'Pending';
             const dateOnly = resolveExportDateOnly(emp);
+            const contactDisplay = getEmployeePhone(emp) || maskEmailAddress(getEmployeeEmail(emp)) || '-';
+            const remarkDisplay = getEffectiveEmployeeRemark(emp) || '-';
 
             return `
                 <tr>
                     <td style="text-align:center;">${idx + 1}</td>
+                    ${includeIdColumn ? `<td style="text-align:center;">${escapeHtml(emp.id)}</td>` : ''}
                     ${includeNameColumn ? `<td>${escapeHtml(emp.name)}</td>` : ''}
-                    <td>${escapeHtml(maskEmailAddress(getEmployeeEmail(emp)))}</td>
+                    <td>${escapeHtml(contactDisplay)}</td>
                     <td style="text-align:right;">₹${totalAdv.toFixed(2)}</td>
                     <td style="text-align:right;">₹${totalDed.toFixed(2)}</td>
                     <td style="text-align:right;"><strong>₹${balance.toFixed(2)}</strong></td>
                     <td style="text-align:center;">${escapeHtml(statusText)}</td>
                     <td style="text-align:center;">${escapeHtml(dateOnly)}</td>
+                    <td>${escapeHtml(remarkDisplay)}</td>
                 </tr>
             `;
         })
@@ -2717,13 +3099,15 @@ function buildPrintableLedgerTableHTML(list, options = {}) {
     const headersHtml = `
         <tr>
             <th>S.No</th>
+            ${includeIdColumn ? '<th>Emp ID</th>' : ''}
             ${includeNameColumn ? '<th>Name</th>' : ''}
-            <th>Email Address</th>
+            <th>Phone / Email</th>
             <th>Total Advance</th>
             <th>Total Deducted</th>
             <th>Balance</th>
             <th>Status</th>
             <th>Date</th>
+            <th>Remark</th>
         </tr>
     `;
 
@@ -2750,6 +3134,7 @@ function buildPrintableLedgerTableHTML(list, options = {}) {
                     <thead>${headersHtml}</thead>
                     <tbody>${rowsHtml}</tbody>
                 </table>
+                ${extraBottomHtml}
             </div>
             <script>window.onload = function() { window.print(); };</script>
         </body>
@@ -2765,11 +3150,50 @@ function printSingleEmployee(id) {
     if (!win) return;
 
     const empName = String(emp.name || '').trim();
+    const empHistory = getEmployeeSpecificHistoryRows(emp);
+
+    const historyRowsHtml = empHistory.length
+        ? empHistory
+              .map((row, idx) => {
+                  const typeLabel = row.type === 'ADVANCE' ? 'ADVANCE' : 'DEDUCTION';
+                  return `
+                      <tr>
+                          <td style="text-align:center;">${idx + 1}</td>
+                          <td style="text-align:center;">${escapeHtml(typeLabel)}</td>
+                          <td style="text-align:right;">₹${parseNumericValue(row.amount).toFixed(2)}</td>
+                          <td style="text-align:center;">${escapeHtml(formatDateTimeDisplay(row.createdAt))}</td>
+                      </tr>
+                  `;
+              })
+              .join('')
+        : `
+            <tr>
+                <td colspan="4" style="text-align:center;">No transaction history found for this employee.</td>
+            </tr>
+        `;
+
+    const employeeHistorySectionHtml = `
+        <div class="print-section-heading">Transaction History</div>
+        <table>
+            <thead>
+                <tr>
+                    <th>S.No</th>
+                    <th>Type</th>
+                    <th>Amount</th>
+                    <th>Date &amp; Time</th>
+                </tr>
+            </thead>
+            <tbody>${historyRowsHtml}</tbody>
+        </table>
+    `;
+
     win.document.write(
         buildPrintableLedgerTableHTML([emp], {
             includeNameColumn: false,
+            includeIdColumn: true,
             labelAboveTable: empName ? `Name: ${empName}` : '',
-            subHeading: 'Advance Ledger Statement'
+            subHeading: 'Employee Advance & Deduction Statement',
+            extraBottomHtml: employeeHistorySectionHtml
         })
     );
     win.document.close();
@@ -2782,8 +3206,10 @@ function printAllEmployees() {
     win.document.write(
         buildPrintableLedgerTableHTML(rawEmployeesList, {
             includeNameColumn: true,
+            includeIdColumn: true,
             labelAboveTable: '',
-            subHeading: 'All Employees Advance Ledger'
+            subHeading: 'All Employees Advance Ledger',
+            extraBottomHtml: ''
         })
     );
     win.document.close();
