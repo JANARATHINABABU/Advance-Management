@@ -12,8 +12,8 @@
 
     <!-- LOGIN CARD -->
     <section id="login-container">
-        <h1>STANDARD ENGINEERING ENTERPRISES<span class="auth-heading-sub">Sign In</span></h1>
-        <form id="login-form" autocomplete="on">
+        <h1>STANDARD ENGINEERING ENTERPRISES<span class="auth-heading-sub">Login</span></h1>
+        <form id="login-form" method="post" action="javascript:void(0)" autocomplete="on">
             <div class="form-group">
                 <label for="login-contact">Email Address or Phone Number</label>
                 <input type="text" id="login-contact" name="contact" placeholder="Enter email or phone number" required />
@@ -30,22 +30,22 @@
             <div class="forgot-row">
                 <a href="#" id="go-to-forgot-btn">Forgot Password?</a>
             </div>
-            <button type="submit" id="login-submit-btn">Sign In</button>
+            <button type="submit" id="login-submit-btn">Login</button>
             <div id="login-error" class="error-msg hidden"></div>
         </form>
         <p class="auth-footer">New user? <a href="#" id="go-to-register-btn">Create Account</a></p>
     </section>
 
-    <!-- REGISTER CARD (3-STEP OTP FLOW) -->
+    <!-- REGISTER CARD (STEP FLOW WITH STEP PILLS HIDDEN) -->
     <section id="register-container" class="hidden">
-        <h1>STANDARD ENGINEERING ENTERPRISES<span class="auth-heading-sub">Create Account</span></h1>
-        <div class="reg-steps">
+        <h1>STANDARD ENGINEERING ENTERPRISES<span class="auth-heading-sub">Register</span></h1>
+        <div class="reg-steps hidden" aria-hidden="true">
             <div id="reg-step-pill-1" class="active">1. Details</div>
             <div id="reg-step-pill-2">2. Verify OTP</div>
             <div id="reg-step-pill-3">3. Password</div>
         </div>
 
-        <form id="reg-step-1-form">
+        <form id="reg-step-1-form" method="post" action="javascript:void(0)">
             <div class="form-group">
                 <label for="reg-username">Username</label>
                 <input type="text" id="reg-username" name="username" placeholder="Enter username" required />
@@ -58,11 +58,11 @@
             <div id="reg-step-1-error" class="error-msg hidden"></div>
         </form>
 
-        <form id="reg-step-2-form" class="hidden">
+        <form id="reg-step-2-form" class="hidden" method="post" action="javascript:void(0)">
             <div id="reg-otp-banner" class="otp-banner">6-digit OTP sent.</div>
             <div class="form-group">
-                <label for="reg-otp-input">Enter 6-Digit OTP</label>
-                <input type="text" id="reg-otp-input" maxlength="6" placeholder="000000" required />
+                <label for="reg-otp-input">Enter OTP</label>
+                <input type="text" id="reg-otp-input" maxlength="6" placeholder="Enter 6-digit OTP" required />
             </div>
             <div class="otp-meta-row">
                 <span id="reg-otp-timer">Expires in 60s</span>
@@ -72,18 +72,18 @@
             <div id="reg-step-2-error" class="error-msg hidden"></div>
         </form>
 
-        <form id="reg-step-3-form" class="hidden">
+        <form id="reg-step-3-form" class="hidden" method="post" action="javascript:void(0)">
             <div class="form-group">
-                <label for="reg-password">Create Password</label>
+                <label for="reg-password">New Password</label>
                 <div class="password-wrapper">
-                    <input type="password" id="reg-password" placeholder="At least 4 characters" required />
+                    <input type="password" id="reg-password" placeholder="Enter new password" required />
                     <button type="button" id="toggle-reg-password" class="password-toggle-btn" aria-label="Show or hide password">
                         <i class="fa-regular fa-eye eye-icon" aria-hidden="true"></i>
                     </button>
                 </div>
             </div>
             <div class="form-group">
-                <label for="reg-confirm-password">Confirm Password</label>
+                <label for="reg-confirm-password">Re-enter Password</label>
                 <div class="password-wrapper">
                     <input type="password" id="reg-confirm-password" placeholder="Re-enter password" required />
                     <button type="button" id="toggle-reg-confirm-password" class="password-toggle-btn" aria-label="Show or hide password">
@@ -95,23 +95,27 @@
             <div id="reg-step-3-error" class="error-msg hidden"></div>
         </form>
 
-        <p class="auth-footer">Already have an account? <a href="#" id="go-to-login-btn">Sign In</a></p>
+        <p class="auth-footer">Already have an account? <a href="#" id="go-to-login-btn">Login</a></p>
     </section>
 
     <!-- FORGOT PASSWORD CARD -->
     <section id="forgot-container" class="hidden">
-        <h1>STANDARD ENGINEERING ENTERPRISES<span class="auth-heading-sub">Reset Password</span></h1>
-        <form id="forgot-form">
+        <h1>STANDARD ENGINEERING ENTERPRISES<span class="auth-heading-sub">Forgot Password</span></h1>
+        <form id="forgot-form" method="post" action="javascript:void(0)">
             <div class="form-group">
                 <label for="forgot-contact">Email Address or Phone Number</label>
                 <input type="text" id="forgot-contact" placeholder="Enter registered email or phone number" required />
             </div>
-            <button type="button" id="forgot-send-otp-btn">Send Reset OTP</button>
+            <button type="button" id="forgot-send-otp-btn" class="btn-primary">Send OTP</button>
 
             <div id="forgot-otp-section" class="hidden" style="margin-top: 14px;">
                 <div class="form-group">
-                    <label for="forgot-otp-input">6-Digit OTP</label>
-                    <input type="text" id="forgot-otp-input" maxlength="6" placeholder="000000" />
+                    <label for="forgot-otp-input">Enter OTP</label>
+                    <input type="text" id="forgot-otp-input" maxlength="6" placeholder="Enter 6-digit OTP" />
+                </div>
+                <div class="otp-meta-row">
+                    <span id="forgot-otp-timer">Expires in 60s</span>
+                    <button type="button" id="forgot-resend-otp-btn" class="link-inline-btn" disabled>Resend OTP</button>
                 </div>
                 <div class="form-group">
                     <label for="forgot-new-password">New Password</label>
@@ -122,19 +126,28 @@
                         </button>
                     </div>
                 </div>
-                <button type="submit" id="forgot-reset-btn">Update Password</button>
+                <div class="form-group">
+                    <label for="forgot-confirm-password">Confirm Password</label>
+                    <div class="password-wrapper">
+                        <input type="password" id="forgot-confirm-password" placeholder="Confirm new password" />
+                        <button type="button" id="toggle-forgot-confirm-password" class="password-toggle-btn" aria-label="Show or hide password">
+                            <i class="fa-regular fa-eye eye-icon" aria-hidden="true"></i>
+                        </button>
+                    </div>
+                </div>
+                <button type="submit" id="forgot-reset-btn" class="btn-primary">Update Password</button>
             </div>
             <div id="forgot-error" class="error-msg hidden"></div>
             <div id="forgot-success" class="success-msg hidden"></div>
         </form>
-        <p class="auth-footer"><a href="#" id="back-to-login-from-forgot-btn">Back to Sign In</a></p>
+        <p class="auth-footer"><a href="#" id="back-to-login-from-forgot-btn">Back to Login</a></p>
     </section>
 
     <!-- REGISTRATION SUCCESS MODAL -->
     <div id="reg-success-modal" class="modal-overlay hidden">
         <div class="modal-content">
             <h3>Registration Successful</h3>
-            <p>Your account has been created. Please sign in to continue.</p>
+            <p>Your account has been created. Please login to continue.</p>
             <button type="button" id="reg-modal-ok-btn">OK</button>
         </div>
     </div>
@@ -187,7 +200,7 @@
                                 <input type="text" id="emp-name-input" placeholder="e.g. Karthik" required />
                             </div>
                             <div class="form-field">
-                                <label for="emp-phone-input" id="label-emp-phone">Phone Number (Normal SMS)</label>
+                                <label for="emp-phone-input" id="label-emp-phone">Phone Number (SMS)</label>
                                 <input type="tel" id="emp-phone-input" placeholder="e.g. 9876543210 or +919876543210" />
                             </div>
                             <div class="form-field">
@@ -277,6 +290,7 @@
                                     <th class="col-align-right">Balance (₹)</th>
                                     <th class="col-align-center">Status</th>
                                     <th class="col-align-left">Last Updated</th>
+                                    <th class="col-align-left">Remark</th>
                                     <th class="col-align-center no-print">Actions</th>
                                 </tr>
                             </thead>
@@ -337,7 +351,7 @@
         </main>
     </div>
 
-    <!-- EDIT RECORD MODAL (CONTAINED COMPACT MODAL) -->
+    <!-- EDIT RECORD MODAL -->
     <div id="edit-record-modal" class="modal-overlay hidden">
         <div class="modal-card modal-card--compact">
             <div class="modal-header">
@@ -352,7 +366,7 @@
                         <input type="text" id="edit-emp-name-input" required />
                     </div>
                     <div class="form-group">
-                        <label for="edit-emp-phone-input">Phone Number (Normal SMS)</label>
+                        <label for="edit-emp-phone-input">Phone Number (SMS)</label>
                         <input type="tel" id="edit-emp-phone-input" placeholder="e.g. 9876543210 or +919876543210" />
                     </div>
                     <div class="form-group">
@@ -364,6 +378,7 @@
                         <select id="edit-entry-type-select">
                             <option value="ADVANCE">Add Advance (₹)</option>
                             <option value="DEDUCTION">Add Deduction (₹)</option>
+                            <option value="NOT_DEDUCTED">Not Deducted</option>
                         </select>
                     </div>
                     <div class="form-group">
@@ -381,6 +396,10 @@
                     <div class="form-group">
                         <label for="edit-entry-date-input">Date &amp; Time</label>
                         <input type="datetime-local" id="edit-entry-date-input" />
+                    </div>
+                    <div class="form-group" id="edit-reason-group">
+                        <label for="edit-reason-note" id="edit-remark-label">Remark</label>
+                        <input type="text" id="edit-reason-note" class="remark-normal-input" placeholder="Type remark or reason" />
                     </div>
                     <div class="modal-actions">
                         <button type="button" id="cancel-edit-modal-btn" class="btn-secondary">Cancel</button>
